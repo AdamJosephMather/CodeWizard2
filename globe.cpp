@@ -317,8 +317,7 @@ void Globe::updateGlobeData() {
 		bright_edges.push_back(second);
 	}
 	
-	rerender = true;
-	App::time_till_regular = 3;
+	App::rerender = true;
 }
 
 Globe::Globe(Widget *parent) : Widget(parent) {
@@ -375,12 +374,6 @@ bool Globe::on_key_event(int key, int scancode, int action, int mods) {
 }
 
 void Globe::position(int x, int y, int w, int h) {
-	OldGlobeRenderState NEWSTATE = {x, y, w, h};
-	if (OLDSTATE.t_x != NEWSTATE.t_x || OLDSTATE.t_y != NEWSTATE.t_y || OLDSTATE.t_w != NEWSTATE.t_w || OLDSTATE.t_h != NEWSTATE.t_h) {
-		rerender = true;
-		OLDSTATE = NEWSTATE;
-	}
-	
 	Widget::position(x, y, w, h);
 }
 
@@ -500,16 +493,6 @@ void Globe::render() {
 	if (!is_visible) return;
 	const float radius = App::themeCornerRadius(t_w, t_h);
 	App::runWithRoundedClip(t_x, t_y, t_w, t_h, radius, [&]() {
-		if (rerender) {
-			App::reclear = 3;
-			rerender = false;
-		}
-
-		if (App::reclear == 0) {
-			Widget::render();
-			return;
-		}
-
 		if (radius > 0.0f) App::DrawRoundedRect(t_x, t_y, t_w, t_h, radius, App::theme.darker_background_color);
 		else App::DrawRect(t_x, t_y, t_w, t_h, App::theme.darker_background_color);
 
@@ -587,8 +570,7 @@ bool Globe::on_mouse_move_event() {
 		}
 		
 		
-		rerender = true;
-		App::time_till_regular = 2;
+		App::rerender = true;
 		
 		was_at_x = App::mouseX;
 		was_at_y = App::mouseY;
@@ -599,6 +581,6 @@ bool Globe::on_mouse_move_event() {
 
 void Globe::executeAction(WidgetActionType t) {
 	if (t == WidgetActionType::THEME_CALCULATED) {
-		rerender = true;
+		App::rerender = true;
 	}
 }

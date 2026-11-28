@@ -438,7 +438,7 @@ int main(int argc, char* argv[]) {
 			App::RemoveWidgetFromParent(App::helpMenu);
 		}
 		App::closeMenu();
-		App::reclear = 3;
+		App::rerender = true;
 		App::currentMenu = 2;
 	});
 	help_button->border_color = nullptr;

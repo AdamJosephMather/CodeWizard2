@@ -195,7 +195,7 @@ void TypingTest::position(int x, int y, int w, int h) {
 	}
 	
 	if (status == Testing) {
-		App::time_till_regular = 2;
+		App::rerender = true;
 		
 		auto now = std::chrono::steady_clock::now();
 		auto time = std::chrono::duration_cast<std::chrono::milliseconds>(now - started_at);
@@ -321,7 +321,7 @@ bool TypingTest::on_char_event(unsigned int codepoint) {
 		return true;
 	}
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	if (status == Idle) {
 		startTest();

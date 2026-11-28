@@ -178,7 +178,7 @@ void PanelHolder::position(int x, int y, int width, int height) {
 			App::h_nb_current = h_nb;
 		}
 		
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 	
 	App::rendering_add_rect = App::rendering_add_rect || has_one_to_add;

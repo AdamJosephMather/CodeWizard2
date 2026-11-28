@@ -306,7 +306,7 @@ bool Terminal::resize(int cols, int rows, int cellWidthPx, int cellHeightPx) {
 	cellWidthPx = std::max(cellWidthPx, 1);
 	cellHeightPx = std::max(cellHeightPx, 1);
 
-	RERENDER.store(true, std::memory_order_release);
+	App::rerender = true;
 	std::lock_guard<std::mutex> resizeLock(m_resizeMutex);
 
 	auto resizeModel = [&](int targetCols,
@@ -428,8 +428,7 @@ bool Terminal::resize(int cols, int rows, int cellWidthPx, int cellHeightPx) {
 		gateLock.unlock();
 
 		if (parsedPendingOutput) {
-			App::time_till_regular = std::max(App::time_till_regular, 2);
-			RERENDER.store(true, std::memory_order_release);
+			App::rerender = true;
 		}
 	};
 
@@ -698,8 +697,7 @@ void Terminal::readerLoop() {
 		}
 
 		if (!queuedForResize) {
-			App::time_till_regular = std::max(App::time_till_regular, 2);
-			RERENDER.store(true, std::memory_order_release);
+			App::rerender = true;
 		}
 	}
 }
@@ -801,8 +799,7 @@ void Terminal::readerLoop() {
 			m_renderSnapshotDirty = true;
 		}
 
-		App::time_till_regular = std::max(App::time_till_regular, 2);
-		RERENDER.store(true, std::memory_order_release);
+		App::rerender = true;
 	}
 }
 
@@ -942,7 +939,7 @@ void Terminal::setThemeColors(GhosttyColorRgb foreground, GhosttyColorRgb backgr
 	m_hasThemeColors = true;
 	applyThemeColorsLocked();
 	m_renderSnapshotDirty = true;
-	RERENDER.store(true, std::memory_order_release);
+	App::rerender = true;
 }
 
 bool Terminal::refreshRenderStateLocked() {
@@ -1434,7 +1431,7 @@ bool Terminal::enableMouseTracking(bool enable) {
 		m_terminal, reinterpret_cast<const uint8_t*>(seq.data()), seq.size());
 	refreshTerminalMetadataLocked();
 	m_renderSnapshotDirty = true;
-	RERENDER.store(true, std::memory_order_release);
+	App::rerender = true;
 	return true;
 }
 
@@ -1580,6 +1577,6 @@ bool Terminal::mouseScroll(int row, int col, int lines,
 		refreshTerminalMetadataLocked();
 		m_renderSnapshotDirty = true;
 	}
-	RERENDER.store(true, std::memory_order_release);
+	App::rerender = true;
 	return true;
 }

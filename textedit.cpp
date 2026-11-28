@@ -645,9 +645,8 @@ void TextEdit::Highlight(int first_visible_line, int last_visible_line) {
 		}
 
 		if (i >= first_visible_line && i <= last_visible_line) {
+			// Visible line: keep the loop alive so highlighting can progress.
 			App::rerender = true;
-		}else {
-			App::forceWaitTime = false; // we have like twenty ways to do the same goddamn thing
 		}
 
 		// Replace old after-line state.
@@ -2438,7 +2437,7 @@ void TextEdit::position(int x, int y, int w, int h) {
 			scrolled_to_horz = 0.0;
 		}
 		
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 	
 	scrollbar_v->is_visible = scrollbar_vertical;
@@ -2465,12 +2464,10 @@ void TextEdit::position(int x, int y, int w, int h) {
 	if (!DO_POSITION) {
 		wasmode = mode;
 		changed_during_update = false;
-		DID_POSITION = false;
 		updateUndoHistory();
 		return;
 	}
 	
-	DID_POSITION = true;
 	DO_POSITION = false;
 	
 	std::vector<MST::u32> tabReplacementChars = {};

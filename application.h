@@ -153,8 +153,6 @@ public:
 	
 	
 	static bool darkmode;
-	static bool last_transparency_w_clear;
-	static int reclear;
 	
 	static std::string empty;
 	static void setSynColor(Theme* t, std::string name, int id);
@@ -215,10 +213,12 @@ public:
 	static FileIndexResult INDEXED_FILES;
 	static SharedProgress storedsearches;
 	
-	static bool rerender;
-	static int time_till_regular;
-	static bool forceWaitTime;
-	static double lastUpdate;
+	// Set by any event/callback/background thread to request a re-render.
+	// DoFullRenderWithoutInput consumes this flag into renderFramesLeft.
+	// Atomic because the terminal's reader thread may set it.
+	static std::atomic<bool> rerender;
+	// Number of frames still to render. Armed to 2 whenever rerender is set.
+	static int renderFramesLeft;
 	
 	static int text_padding;
 	static int border_width;
@@ -238,7 +238,9 @@ public:
 	
 	static void fixUpLanguages();
 	
-	static void DoFullRenderWithoutInput();
+	// Returns 1 if a frame was presented, 0 if idle (no frame presented),
+	// 2 if the window is suspended (iconified or zero-size).
+	static int DoFullRenderWithoutInput();
 	static bool Init();
 	static void Run();
 	

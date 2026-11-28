@@ -44,7 +44,7 @@ TerminalWidget::TerminalWidget(Widget* parent)  : Widget(parent) {
 		
 		ajm_set_asv3(send_to_asv3);
 		
-		needsRerender = 3;
+		App::rerender = true;
 	});
 	ajm_asv3_tm->const_parent = this;
 	ajm_asv3_tm->bgcolor = App::theme.hover_background_color; // brighter for black terminal background
@@ -64,13 +64,13 @@ TerminalWidget::TerminalWidget(Widget* parent)  : Widget(parent) {
 			clear_selection();
 		}
 		contextmenu->is_visible_2 = false;
-		needsRerender = 3;
+		App::rerender = true;
 	});
 	
 	contextmenu->addToMenu(MST::toMonoString("Paste\t(Ctrl+V)"), [&](Widget* w){
 		term->sendText(GetClipboardText());
 		contextmenu->is_visible_2 = false;
-		needsRerender = 3;
+		App::rerender = true;
 	});
 	
 	contextmenu->recalcButtonTexts();
@@ -80,7 +80,7 @@ TerminalWidget::TerminalWidget(Widget* parent)  : Widget(parent) {
 
 void TerminalWidget::executeAction(WidgetActionType typ) {
 	Widget::executeAction(typ);
-	if (typ == THEME_CALCULATED) needsRerender = 3;
+	if (typ == THEME_CALCULATED) App::rerender = true;
 	
 	if (typ != AJM_SETTINGS_CHANGE) {
 		return;
@@ -398,11 +398,6 @@ void TerminalWidget::runCommand(std::string command) {
 }
 
 void TerminalWidget::position(int x, int y, int w, int h) {
-	old_tx = t_x;
-	old_ty = t_y;
-	old_tw = t_w;
-	old_th = t_h;
-	
 	Widget::position(x, y, w, h);
 	
 	if (term == nullptr) {
@@ -428,8 +423,7 @@ void TerminalWidget::position(int x, int y, int w, int h) {
 			pending_h_cells = height_cells;
 			resize_pending = true;
 			resize_due_at = glfwGetTime() + 0.050;
-			needsRerender = 3;
-			App::time_till_regular = std::max(App::time_till_regular, 6);
+			App::rerender = true;
 		}
 	}
 }
@@ -439,8 +433,7 @@ void TerminalWidget::apply_pending_resize() {
 
 	if (glfwGetTime() < resize_due_at) {
 		// Keep the render loop alive until the quiet-period deadline.
-		needsRerender = 3;
-		App::time_till_regular = std::max(App::time_till_regular, 2);
+		App::rerender = true;
 		return;
 	}
 
@@ -479,23 +472,6 @@ void TerminalWidget::render() {
 		// snapshot when the resulting RGB defaults actually change.
 		term->setThemeColors(terminalColor(App::theme.main_text_color), terminalColor(App::theme.darker_background_color));
 		apply_pending_resize();
-
-		if (term->RERENDER.exchange(false, std::memory_order_acq_rel) ||
-		    t_x != old_tx || t_y != old_ty || t_w != old_tw || t_h != old_th) {
-			needsRerender = 3;
-		}
-
-		const bool redrawTerminal = needsRerender > 0 || App::reclear != 0;
-
-		if (!redrawTerminal) {
-			drawBorder();
-			Widget::render();
-			return;
-		}
-
-		if (needsRerender > 0) {
-			--needsRerender;
-		}
 
 		CursorInfo ci{};
 		int viewCols = 0;
@@ -738,7 +714,7 @@ bool TerminalWidget::on_mouse_button_event(int button, int action, int mods) {
 	if (left && !term->appWantsMouse()) {
 		if (press) {
 			contextmenu->is_visible_2 = false;
-			needsRerender = 3;
+			App::rerender = true;
 			selecting = true;
 			int doc = term->docLineIdForScreenRow(row);
 			sel_doc_r1 = doc;
@@ -803,10 +779,10 @@ bool TerminalWidget::on_mouse_move_event() {
 	
 	if (selecting && App::mouseY-TextRenderer::get_text_height()*3 < t_y) {
 		on_scroll_event(0, -(float)(t_y-App::mouseY + TextRenderer::get_text_height()*3)/TextRenderer::get_text_width(20));
-		needsRerender = 3;
+		App::rerender = true;
 	}else if (selecting && App::mouseY+TextRenderer::get_text_height()*3 > t_y+t_h) {
 		on_scroll_event(0, (float)(App::mouseY - (t_y+t_h) + TextRenderer::get_text_height()*3)/TextRenderer::get_text_width(20));
-		needsRerender = 3;
+		App::rerender = true;
 	}
 	
 	ajm_asv3_tm->on_mouse_move_event();
@@ -817,7 +793,7 @@ bool TerminalWidget::on_mouse_move_event() {
 	// Grow selection locally if app doesn't want mouse
 	if (!term->appWantsMouse()) {
 		if (selecting) {
-			needsRerender = 3;
+			App::rerender = true;
 			
 			int state = glfwGetMouseButton(App::window, GLFW_MOUSE_BUTTON_LEFT);
 			if (state != GLFW_PRESS) { selecting = false; return false; }
@@ -851,7 +827,7 @@ bool TerminalWidget::on_scroll_event(double /*xchange*/, double ychange) {
 	
 	if ((!selecting && !cursor_in_this) || !is_visible || !term || settingup) return false;
 	
-	needsRerender = 3;
+	App::rerender = true;
 	
 	int row=0, col=0;
 	cell_from_cursor(row, col);

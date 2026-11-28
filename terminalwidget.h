@@ -67,12 +67,6 @@ private:
 	
 	std::string ASSISTANT_V3_ID = "";
 	
-	int old_tx = -1;
-	int old_ty = -1;
-	int old_tw = -1;
-	int old_th = -1;
-	int needsRerender = 2;
-
 	// Window dragging can produce dozens of column changes in a few
 	// milliseconds. Apply only the final geometry after a short quiet period so
 	// ConPTY and libghostty do not repeatedly reflow the same scrollback.

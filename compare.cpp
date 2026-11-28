@@ -192,7 +192,6 @@ void Compare::setOnlyTo(FileInfo* f, int num) {
 }
 
 void Compare::reload() {
-	App::time_till_regular = 2;
 	textedit->DO_POSITION = true;
 	App::rerender = true;
 	

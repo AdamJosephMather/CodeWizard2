@@ -20,7 +20,7 @@ StatusBar::StatusBar(Widget* parent) : Widget(parent) {
 }
 
 void StatusBar::save() {
-	App::time_till_regular = 2;
+	App::rerender = true;
 }
 
 void StatusBar::render() {

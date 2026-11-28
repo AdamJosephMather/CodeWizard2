@@ -59,7 +59,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 		if (renamecursor.head_line > textedit->lines.size() && renamebox->parent == this) {
 			App::RemoveWidgetFromParent(renamebox);
 			App::setActiveLeafNode(textedit);
-			DO_RENDER = 3;
+			App::rerender = true;
 			return;
 		}
 		
@@ -238,7 +238,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 			if (renamebox->parent != this){
 				App::MoveWidget(renamebox, this);
 				App::setActiveLeafNode(renamebox);
-				DO_RENDER = 3;
+				App::rerender = true;
 			}
 			renamebox->wasmode = 'n';
 			renamebox->mode = 'i';
@@ -287,7 +287,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 		if (hoverbox->parent == this) {
 			App::RemoveWidgetFromParent(hoverbox);
 			hoverCrsr = Cursor();
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		if (!App::lsp_client_map[lsp] || !file || file->filepath == "") {
@@ -308,7 +308,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 		if (hoverbox->parent == this) {
 			App::RemoveWidgetFromParent(hoverbox);
 			hoverCrsr = Cursor();
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		if (!App::lsp_client_map[lsp] || !file || file->filepath == "") {
@@ -344,7 +344,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 			
 			if (textedit->contextmenu->is_visible_2 && hoverbox->parent == this) {
 				App::RemoveWidgetFromParent(hoverbox);
-				DO_RENDER = 3;
+				App::rerender = true;
 			}
 			
 			if (timeuntil <= 0) {
@@ -556,7 +556,7 @@ void CodeEdit::openFile(FileInfo* f) {
 	file = f; // set it after the locks are in place
 	if (file && !file->backend) file->backend = FileBackends::current();
 	
-	DO_RENDER = 3;
+	App::rerender = true;
 	std::string path = file->filepath;
 	App::setActiveLeafNode(textedit);
 	
@@ -719,8 +719,7 @@ bool CodeEdit::renderTheSplashIfNeeded() {
 	if (!file && textedit->lines.size() == 1 && textedit->lines[0].line_text.length == 0) {
 		if (splash_transparency != 1) {
 			splash_transparency += 0.1 * App::settings->getValue("anim_speed", 1.0f);
-			App::time_till_regular = 2;
-			DO_RENDER = 3;
+			App::rerender = true;
 			
 			if (splash_transparency > 1) {
 				splash_transparency = 1;
@@ -728,8 +727,7 @@ bool CodeEdit::renderTheSplashIfNeeded() {
 		}
 	}else if (splash_transparency != 0) {
 		splash_transparency -= 0.1 * App::settings->getValue("anim_speed", 1.0f);
-		App::time_till_regular = 2;
-		DO_RENDER = 3;
+		App::rerender = true;
 		
 		if (splash_transparency < 0) {
 			splash_transparency = 0;
@@ -761,35 +759,10 @@ bool CodeEdit::renderTheSplashIfNeeded() {
 void CodeEdit::render() {
 	const float radius = App::themeCornerRadius(t_w, t_h);
 	App::runWithRoundedClip(t_x, t_y, t_w, t_h, radius, [&]() {
-		if (textedit->DID_POSITION || findTextEdit->DID_POSITION || replaceTextEdit->DID_POSITION || renamebox->DID_POSITION || hoverbox->DID_POSITION || FILE_BROKEN_STATE) {
-			DO_RENDER = 3;
-		}
-
 		Color* borderC = App::theme.border;
 		if (textedit == App::activeLeafNode) {
 			borderC = App::theme.active_color;
 		}
-
-		if (DO_RENDER == 0 && App::reclear == 0) {
-			renderTheSplashIfNeeded();
-
-			renderFindBox();
-
-			// needs to happen because otherwise we don't get hovering when mouse moves this is so scuffed
-			textedit->scrollbar_h->render();
-			textedit->scrollbar_v->render();
-			textedit->contextmenu->render();
-
-			renderExtras();
-
-			if (radius > 0.0f) {
-				App::DrawRoundBorder(t_x, t_y, t_w, t_h, borderC, 5, radius);
-			}else{
-				App::DrawBorder(t_x, t_y, t_w, t_h, borderC);
-			}
-			return;
-		}
-		DO_RENDER -= 1;
 
 		if (FILE_BROKEN_STATE) {
 			// we don't need to run with skiz because this is already skizzed in that size
@@ -902,7 +875,7 @@ void CodeEdit::position(int x, int y, int w, int h) {
 	if (App::activeLeafNode != renamebox && renamebox->parent == this) {
 		App::RemoveWidgetFromParent(renamebox);
 		if (!virtual_document) App::setActiveLeafNode(textedit);
-		DO_RENDER = 3;
+		App::rerender = true;
 	}
 	if (renamebox->parent == this) {
 		renamebox->position(t_x, t_y, t_w, t_h);
@@ -934,9 +907,8 @@ void CodeEdit::triggerSaveAs() {
 			std::string metadata_error;
 			file->backend->modificationTime(file->filepath, last_file_mod_time, metadata_error);
 			detectLanguage();
-			App::reclear = 3;
 			textedit->DO_POSITION = true;
-			DO_RENDER = 3;
+			App::rerender = true;
 			was_in_a_file = false;
 			f->is_opening = false;
 			madeChangeBetweenSaves = true;
@@ -983,9 +955,8 @@ void CodeEdit::triggerSaveAs() {
 		
 		detectLanguage();
 		
-		App::reclear = 3;
 		textedit->DO_POSITION = true;
-		DO_RENDER = 3;
+		App::rerender = true;
 		
 		was_in_a_file = false;
 		f->is_opening = false;
@@ -1006,7 +977,7 @@ void CodeEdit::triggerSaveAs() {
 
 void CodeEdit::overwrite_file() {
 	FILE_BROKEN_STATE = false;
-	DO_RENDER = 3;
+	App::rerender = true;
 	App::RemoveWidgetFromParent(broken_state_menu);
 	
 	std::string metadata_error;
@@ -1020,7 +991,7 @@ void CodeEdit::overwrite_file() {
 
 void CodeEdit::reload_file() {
 	FILE_BROKEN_STATE = false;
-	DO_RENDER = 3;
+	App::rerender = true;
 	App::RemoveWidgetFromParent(broken_state_menu);
 	
 	openFile(file);
@@ -1042,11 +1013,11 @@ void CodeEdit::save() {
 			
 			if (current != last_file_mod_time) { // some other process edited the file since we touched it
 				FILE_BROKEN_STATE = true;
-				DO_RENDER = 3;
+				App::rerender = true;
 				return;
 			}else if (!madeChangeBetweenSaves) { // we did not make any changes to the file - return early
 				FILE_BROKEN_STATE = false;
-				DO_RENDER = 3;
+				App::rerender = true;
 				if (broken_state_menu->parent == this) {
 					App::RemoveWidgetFromParent(broken_state_menu);
 				}
@@ -1055,12 +1026,12 @@ void CodeEdit::save() {
 		}else if (was_in_a_file) { // there's an error and we were in the file - file must have been deleted. Clever me.
 			// the file did exist, but no longer does
 			FILE_BROKEN_STATE = true;
-			DO_RENDER = 3;
+			App::rerender = true;
 			return;
 		}
 		
 		FILE_BROKEN_STATE = false;
-		DO_RENDER = 3;
+		App::rerender = true;
 		if (broken_state_menu->parent == this) {
 			App::RemoveWidgetFromParent(broken_state_menu);
 		}
@@ -1165,7 +1136,7 @@ bool CodeEdit::on_char_event(unsigned int keycode) {
 	if (App::activeLeafNode != hoverbox) {
 		if (hoverbox->parent == this) {
 			App::RemoveWidgetFromParent(hoverbox);
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 	}
 	
@@ -1263,7 +1234,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 				App::displayToast(MST::toMonoString("Contacting AI Provider"));
 				std::string insertion = Curler::StreamInsertion(befr, aftr, [this](std::string s){
 					textedit->insertTextAtCursor(textedit->cursors[0], MST::toMonoString(s));
-					App::time_till_regular = 2;
+					App::rerender = true;
 				});
 			});
 			return true;
@@ -1273,11 +1244,11 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 			if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE && (renamebox->mode == 'n' || !App::settings->getValue("use_vim", false))) {
 				App::RemoveWidgetFromParent(renamebox);
 				App::setActiveLeafNode(textedit);
-				DO_RENDER = 3;
+				App::rerender = true;
 				return true;
 			}else if (action == GLFW_PRESS && key == GLFW_KEY_ENTER){
 				App::RemoveWidgetFromParent(renamebox);
-				DO_RENDER = 3;
+				App::rerender = true;
 				if (App::lsp_client_map[lsp]) {
 					std::string rename = MST::toBastardizedStringUtf16Aligned(renamebox->getFullText());
 					rename_id = App::lsp_client_map[lsp]->requestRename(file->filepath, renamecursor.head_line, renamecursor.head_char, rename);
@@ -1287,18 +1258,18 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 			}
 		}else if (renamebox->parent == this){
 			App::RemoveWidgetFromParent(renamebox);
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		if (App::activeLeafNode != hoverbox) {
 			if (hoverbox->parent == this && is_press && key != GLFW_KEY_LEFT_SHIFT && key != GLFW_KEY_RIGHT_SHIFT) {
 				App::RemoveWidgetFromParent(hoverbox);
-				DO_RENDER = 3;
+				App::rerender = true;
 			}
 		}else if (is_press && App::activeLeafNode == hoverbox && key == GLFW_KEY_ESCAPE && (!App::settings->getValue("use_vim", false) || hoverbox->mode == 'n')) {
 			App::setActiveLeafNode(textedit);
 			App::RemoveWidgetFromParent(hoverbox);
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		if (App::activeLeafNode == textedit) {
@@ -1314,7 +1285,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 					if (renamebox->parent != this){
 						App::MoveWidget(renamebox, this);
 						App::setActiveLeafNode(renamebox);
-						DO_RENDER = 3;
+						App::rerender = true;
 					}
 					renamebox->wasmode = 'n';
 					renamebox->mode = 'i';
@@ -1335,7 +1306,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 					return true;
 				}else if (GLFW_KEY_ESCAPE == key && action == GLFW_PRESS && (textedit->mode == 'n' || !App::settings->getValue("use_vim", false))) {
 					completionbox->is_visible_layered = false;
-					DO_RENDER = 3;
+					App::rerender = true;
 					return true;
 				}
 			}
@@ -1394,7 +1365,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 		}else if (key == GLFW_KEY_F && is_press && (control_held || (App::activeLeafNode == textedit && textedit->mode == 'n')) && !alt_held) {
 			// open find menu and whatnot
 			find_menu_open = true;
-			DO_RENDER = 3;
+			App::rerender = true;
 			
 			App::MoveWidget(replaceTextEdit, this); // move them back to be children.
 			App::MoveWidget(findTextEdit, this);
@@ -1455,7 +1426,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 			
 			if (key == GLFW_KEY_ESCAPE && is_press && (in_normal || !App::settings->getValue("use_vim", false))) {
 				find_menu_open = false;
-				DO_RENDER = 3;
+				App::rerender = true;
 				App::RemoveWidgetFromParent(replaceTextEdit);
 				App::RemoveWidgetFromParent(findTextEdit);
 				App::RemoveWidgetFromParent(caseSensitivity);
@@ -1479,7 +1450,7 @@ bool CodeEdit::on_key_event(int key, int scancode, int action, int mods) {
 		
 		if (textedit->cursors.size() > 1 || (svdCrsr.head_char != c.head_char || svdCrsr.head_line != c.head_line || svdCrsr.anchor_char != c.anchor_char || svdCrsr.anchor_line != c.anchor_line)) {
 			completionbox->is_visible_layered = false;
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		return wrkd;
@@ -1556,14 +1527,14 @@ bool CodeEdit::on_mouse_button_event(int button, int action, int mods) {
 		
 		if (hoveringHoverbox(mx, my)) {
 			completionbox->is_visible_layered = false;
-			DO_RENDER = 3;
+			App::rerender = true;
 			return hoverbox->on_mouse_button_event(button, action, mods);
 		}
 		if (hoveringCompletionBox(mx, my)) {
 			return completionbox->on_mouse_button_event(button, action, mods);
 		}else{
 			completionbox->is_visible_layered = false;
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		if (showErrorsButton->on_mouse_button_event(button, action, mods)) {return true;} // this doesn't get first dibs because it's after the textedit in the children list
@@ -1619,7 +1590,7 @@ bool CodeEdit::on_mouse_move_event() {
 				if (d.sc-1 <= crsr.head_char && d.ec+1 >= crsr.head_char) { // introduce some leeway (or however it's spelt. Sound it out)
 					if (hoverbox->parent != this) {
 						App::MoveWidget(hoverbox, this);
-						DO_RENDER = 3;
+						App::rerender = true;
 					}
 					
 					hoverbox->setFullText(d.message);
@@ -1646,7 +1617,7 @@ bool CodeEdit::on_mouse_move_event() {
 		
 		if (hoverbox->parent == this && !hoveringHoverbox(mx, my, TextRenderer::get_text_height())) {
 			App::RemoveWidgetFromParent(hoverbox);
-			DO_RENDER = 3;
+			App::rerender = true;
 		}
 		
 		for (auto w : children) {
@@ -1692,19 +1663,18 @@ void CodeEdit::actionsReceived(int id, json resp) {
 	
 	if (els.empty()) {
 		completionbox->is_visible_layered = false;
-		DO_RENDER = 3;
+		App::rerender = true;
 		return;
 	}
 	
 	completionbox->is_visible_layered = true;
-	DO_RENDER = 3;
 	completionbox->setElements(els);
 	if (els.size() >= 7) {
 		completionbox->toshow = 7;
 	}else if (els.size() > 0){
 		completionbox->toshow = els.size();
 	}
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	are_code_actions = true;
 }
@@ -1716,7 +1686,7 @@ void CodeEdit::completionRecieved(std::vector<std::string> completions, int rec_
 	
 	if (textedit->cursors.size() != 1) {
 		completionbox->is_visible_layered = false;
-		DO_RENDER = 3;
+		App::rerender = true;
 		return;
 	}
 	
@@ -1734,12 +1704,11 @@ void CodeEdit::completionRecieved(std::vector<std::string> completions, int rec_
 	
 	if (compld.size() == 0) {
 		completionbox->is_visible_layered = false;
-		DO_RENDER = 3;
+		App::rerender = true;
 		return;
 	}
 	
 	completionbox->is_visible_layered = true;
-	DO_RENDER = 3;
 	completionbox->setElements(compld);
 	are_code_actions = false;
 	
@@ -1749,7 +1718,7 @@ void CodeEdit::completionRecieved(std::vector<std::string> completions, int rec_
 		completionbox->toshow = compld.size();
 	}
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 }
 
 void CodeEdit::renameReceived(int id, json resp) {
@@ -1829,7 +1798,7 @@ void CodeEdit::publishDiagnostics(std::string filename, std::vector<std::string>
 		return;
 	}
 	
-	DO_RENDER = 3;
+	App::rerender = true;
 	textedit->DO_POSITION = true;
 	
 	for (int i = 0; i < textedit->lines.size(); i++) {
@@ -1918,7 +1887,7 @@ void CodeEdit::publishDiagnostics(std::string filename, std::vector<std::string>
 	
 	// ensure rendering even w/ no user input
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 }
 
 void CodeEdit::gotoDef(int id, int line1, int character1, int line, int character, std::string locURI) {
@@ -1954,7 +1923,7 @@ void CodeEdit::gotoDef(int id, int line1, int character1, int line, int characte
 		}
 	}
 	
-	App::time_till_regular = 5; // just to really drive the point home
+	App::rerender = true;
 }
 
 void CodeEdit::hoverRecieved(std::string content, std::string type, int id) {
@@ -1967,7 +1936,7 @@ void CodeEdit::hoverRecieved(std::string content, std::string type, int id) {
 	
 	if (hoverbox->parent != this) {
 		App::MoveWidget(hoverbox, this);
-		DO_RENDER = 3;
+		App::rerender = true;
 	}
 	
 	hoverbox->setFullText(MST::toMonoString(content));
@@ -1978,7 +1947,7 @@ void CodeEdit::hoverRecieved(std::string content, std::string type, int id) {
 		hoverbox->position(t_x, t_y, t_w, t_h);
 		App::moveMouse(hoverbox->t_x+hoverbox->t_w/2, hoverbox->t_y+hoverbox->t_h/2);
 		App::setActiveLeafNode(hoverbox);
-		DO_RENDER = 3;
+		App::rerender = true;
 	}
 }
 
@@ -1991,7 +1960,7 @@ void CodeEdit::onTextChanged(Widget* w) {
 	if (hoverbox->parent == this) {
 		App::RemoveWidgetFromParent(hoverbox);
 		hoverCrsr = Cursor();
-		DO_RENDER = 3;
+		App::rerender = true;
 	}
 	
 	if (!App::lsp_client_map[lsp] || !file || file->filepath == "") {

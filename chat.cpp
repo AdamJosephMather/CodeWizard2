@@ -86,7 +86,7 @@ void Chat::position(int x, int y, int width, int height) {
 		if (scroll_change < 0.1 && scroll_change > -0.1) change = scroll_change;
 		scrolled_to += change;
 		scroll_change -= change;
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 	
 	int bxsz = 4*TextRenderer::get_text_height();
@@ -184,7 +184,7 @@ bool Chat::on_scroll_event(double xchange, double ychange) {
 	if (!cursor_in_this || !is_visible) { return false; }
 	
 	scroll_change = std::clamp(scrolled_to + scroll_change + ychange * 6 * TextRenderer::get_text_height(), (double)min_scroll, 0.0) - scrolled_to;
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	Widget::on_scroll_event(xchange, 0);
 	
@@ -393,7 +393,7 @@ bool Chat::on_key_event(int key, int scancode, int action, int mods) {
 				std::string full;
 				full = Curler::StreamChatResponse(messages, [&](const std::string& part){
 					te2->setFullText(te2->getFullText()+MST::toMonoString(part));
-					App::time_till_regular = 2;
+					App::rerender = true;
 				}, SYSTEM_PROMPT);
 				
 				App::RemoveWidgetFromParent(te2);
@@ -421,7 +421,7 @@ bool Chat::on_key_event(int key, int scancode, int action, int mods) {
 					from_user.push_back(false);
 				}
 				
-				App::time_till_regular = 2;
+				App::rerender = true;
 				
 				running = false;
 			});

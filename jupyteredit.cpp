@@ -118,14 +118,14 @@ JupyterEdit::JupyterEdit(Widget* parent) : Widget(parent) {
         double total = std::max(1, contentHeight);
         return std::vector<double>{scroll/total, std::min(1.0, (scroll+viewportBottom-viewportTop)/total)};
     };
-    scrollbar->scrollTo = [this](double fraction) { scroll = fraction*contentHeight; scrollChange=0; App::reclear = 3; };
+    scrollbar->scrollTo = [this](double fraction) { scroll = fraction*contentHeight; scrollChange=0; App::rerender = true; };
     horizontalScrollbar = new Scrollbar(scrollArea);
     horizontalScrollbar->horizontal = true;
     horizontalScrollbar->getScrollInfo = [this] {
         const double width = std::max(1, contentWidth);
         return std::vector<double>{horizontalScroll/width, std::min(1.0, (horizontalScroll+std::max(1,t_w-App::text_padding*5-12))/width)};
     };
-    horizontalScrollbar->scrollTo = [this](double fraction) { horizontalScroll=fraction*contentWidth; horizontalScrollChange=0; App::reclear=3; };
+    horizontalScrollbar->scrollTo = [this](double fraction) { horizontalScroll=fraction*contentWidth; horizontalScrollChange=0; App::rerender = true; };
     conflictMenu = new BrokenStateMenu(this, "Reload", "Overwrite", "Notebook changed on disk. Reload discards edits; Overwrite keeps them.");
     conflictMenu->hide();
     conflictMenu->first_callback = [this] {
@@ -138,14 +138,14 @@ JupyterEdit::JupyterEdit(Widget* parent) : Widget(parent) {
         cells.clear(); valid=false; dirty=false; conflictReported=false; selected=0; scroll=0;
         scrollChange=0; horizontalScroll=0; horizontalScrollChange=0;
         conflictMenu->hide(); pythonAttempt=0; kernelName.clear();
-        openFile(file); App::reclear=3;
+        openFile(file); App::rerender = true;
     };
     conflictMenu->second_callback = [this] {
         std::vector<std::uint8_t> bytes;
         std::string error;
         if (!file->backend->readFile(file->filepath,bytes,error)) { toast("Cannot overwrite notebook: "+error); return; }
         diskText.assign(bytes.begin(),bytes.end());
-        conflictReported=false; conflictMenu->hide(); save(); focusCell(); App::reclear=3;
+        conflictReported=false; conflictMenu->hide(); save(); focusCell(); App::rerender = true;
     };
 }
 
@@ -232,7 +232,7 @@ void JupyterEdit::addCell(const json& data, int index) {
     auto onChange = cell.source->ontextchange;
     cell.source->ontextchange = [this, onChange](Widget* source) {
         if (onChange) onChange(source);
-        dirty = true; App::reclear = 3;
+        dirty = true; App::rerender = true;
     };
     cells.insert(cells.begin()+index, std::move(cell));
     updateOutput(index);
@@ -444,7 +444,7 @@ void JupyterEdit::reveal(int index) {
     position(t_x, t_y, t_w, t_h);
     if (index < 0 || index >= (int)cells.size()) return;
     revealCursor();
-    App::reclear = 3;
+    App::rerender = true;
 }
 
 void JupyterEdit::revealCursor() {
@@ -515,7 +515,7 @@ void JupyterEdit::replaceAll() {
             c.source->insertTextAtCursor(selectionAt(text, *it, needle.length), replaceEdit->getFullText());
         if (!offsets.empty()) { c.source->updateUndoHistory(); dirty = true; }
     }
-    App::reclear = 3;
+    App::rerender = true;
 }
 
 void JupyterEdit::startBridge() {
@@ -572,7 +572,7 @@ void JupyterEdit::pollBridge() {
         cells[i].outputDirty = false;
         updateOutput(i);
     }
-    if (!incoming.empty()) App::reclear = 3;
+    if (!incoming.empty()) App::rerender = true;
     if (!bridgeExited || incoming.find('\n') != std::string::npos) return;
     incoming.clear();
     bool checked = kernelsChecked;
@@ -587,7 +587,7 @@ void JupyterEdit::pollBridge() {
 }
 
 void JupyterEdit::handleMessage(const json& message) {
-    App::reclear = 3;
+    App::rerender = true;
     std::string event = message.value("event", "");
     if (event == "fatal") { status = message.at("message").get<std::string>(); return; }
     if (event == "kernels") {
@@ -644,7 +644,7 @@ void JupyterEdit::handleMessage(const json& message) {
             outputs.back()["text"] = textValue(outputs.back()["text"])+textValue(output["text"]);
         else outputs.push_back(std::move(output));
     }
-    dirty = true; cell.outputDirty = true; App::reclear = 3;
+    dirty = true; cell.outputDirty = true; App::rerender = true;
 }
 
 void JupyterEdit::runCell(bool advance) {
@@ -677,11 +677,11 @@ void JupyterEdit::dispatch() {
     bridge->write(json({{"command", "execute"}, {"cell", running}, {"kernel", kernelName}, {"cwd", cwd},
         {"code", MST::toString(cell.source->getFullText())}}).dump()+"\n");
     status = "Kernel: "+kernelName+" (running cell "+std::to_string(running+1)+")";
-    App::reclear = 3;
+    App::rerender = true;
 }
 
 void JupyterEdit::restartKernel() {
-    stopBridge(); kernelName.clear(); pythonAttempt = 0; startBridge(); App::reclear = 3;
+    stopBridge(); kernelName.clear(); pythonAttempt = 0; startBridge(); App::rerender = true;
 }
 
 void JupyterEdit::position(int x, int y, int w, int h) {
@@ -731,7 +731,7 @@ void JupyterEdit::position(int x, int y, int w, int h) {
         if (pending < 0.1 && pending > -0.1) change=pending;
         offset+=change;
         pending-=change;
-        App::time_till_regular=2;
+        App::rerender = true;
     };
     animateScroll(scroll,scrollChange,(double)std::max(0,total-(viewportBottom-viewportTop)));
     animateScroll(horizontalScroll,horizontalScrollChange,(double)std::max(0,contentWidth-sourceWidth));
@@ -878,10 +878,10 @@ bool JupyterEdit::on_key_event(int key,int scancode,int action,int mods) {
             findEdit->mode='i'; findEdit->wasmode='n';
             replaceEdit->mode='i';
             findEdit->tryingToEnsureCursorPos=true;
-            findOpen=true; App::setActiveLeafNode(findEdit); App::reclear=3; return true;
+            findOpen=true; App::setActiveLeafNode(findEdit); App::rerender = true; return true;
         }
         if (findOpen && key == GLFW_KEY_ESCAPE && (!vim || !activeText || activeText->mode=='n')) {
-            findOpen=false; focusCell(); App::reclear=3; return true;
+            findOpen=false; focusCell(); App::rerender = true; return true;
         }
         if (findOpen && shift && key == GLFW_KEY_TAB && (App::activeLeafNode == findEdit || App::activeLeafNode == replaceEdit)) {
             App::setActiveLeafNode(App::activeLeafNode == findEdit ? replaceEdit : findEdit); return true;
@@ -965,10 +965,10 @@ bool JupyterEdit::on_scroll_event(double x,double y) {
     }
     horizontalScrollChange=std::clamp(horizontalScroll+horizontalScrollChange+x*TextRenderer::get_text_width(1)*6,0.0,(double)std::max(0,contentWidth-std::max(1,t_w-App::text_padding*5-12)))-horizontalScroll;
     scrollChange=std::clamp(scroll+scrollChange+y*TextRenderer::get_text_height()*6,0.0,(double)std::max(0,contentHeight-(viewportBottom-viewportTop)))-scroll;
-    App::time_till_regular=2;
-    App::reclear=3; return true;
+    App::rerender = true;
+    App::rerender = true; return true;
 }
 
 void JupyterEdit::executeAction(WidgetActionType type) {
-    Widget::executeAction(type); App::reclear=3;
+    Widget::executeAction(type); App::rerender = true;
 }

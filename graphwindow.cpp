@@ -326,9 +326,9 @@ void GraphWindow::addThing(bool isfile, std::string filepath, bool isFunction) {
 			t->t_h = TextRenderer::get_text_height() + 2*App::text_padding;
 		});
 		line.function_edit->setFullText(MST::toMonoString("sin(x)"));
-		line.function_edit->ontextchange = [this](Widget*){ rerender = true; };
+		line.function_edit->ontextchange = [this](Widget*){ App::rerender = true; };
 		scatBut->is_visible = false;
-		rerender = true;
+		App::rerender = true;
 	}
 
 	line.c = colorsList[line.id%10];
@@ -431,11 +431,6 @@ void GraphWindow::positionToolbarControl(Widget* control, size_t index) {
 }
 
 void GraphWindow::position(int x, int y, int w, int h) {
-	OldRenderState NEWSTATE = {x, y, w, h, reset->t_h, reset->t_y};
-	if (OLDSTATE.t_x != NEWSTATE.t_x || OLDSTATE.t_y != NEWSTATE.t_y || OLDSTATE.t_w != NEWSTATE.t_w || OLDSTATE.t_h != NEWSTATE.t_h || OLDSTATE.b_h != NEWSTATE.b_h || OLDSTATE.b_y != NEWSTATE.b_y || selectingSquare) {
-		rerender = true;
-		OLDSTATE = NEWSTATE;
-	}
 	
 	screenHeight = h*.6;
 	screenStart = reset->t_y+reset->t_h+App::text_padding;
@@ -474,7 +469,7 @@ void GraphWindow::position(int x, int y, int w, int h) {
 		if (scroll_change < 0.1 && scroll_change > -0.1) change = scroll_change;
 		scroll = std::clamp(scroll + change, 0.0, maxScroll);
 		scroll_change -= change;
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 	
 	toolbarBottom = contentTop + toolbarHeight - scroll;
@@ -503,13 +498,13 @@ bool GraphWindow::on_scroll_event(double xchange, double ychange) {
 			ymax += changeBy;
 		}
 		
-		rerender = true;
+		App::rerender = true;
 		
 		return true;
 	}else if (App::mouseX >= startX && App::mouseX <= startX+widths && App::mouseY >= screenStart+screenHeight && App::mouseY <= t_h+t_y){
 		const double maxScroll = maxDataScroll;
 		scroll_change = std::clamp(scroll + scroll_change + ychange * 6 * TextRenderer::get_text_height(), 0.0, maxScroll) - scroll;
-		App::time_till_regular = 2;
+		App::rerender = true;
 		
 		return true;
 	}
@@ -581,7 +576,7 @@ void GraphWindow::recalculateDisplayedValues() {
 }
 
 void GraphWindow::recalculateDrawables(bool changeEm) {
-	rerender = true;
+	App::rerender = true;
 	drawables.clear();
 	
 	recalculateDisplayedValues();
@@ -696,12 +691,7 @@ void GraphWindow::render() {
 			}
 		};
 		Color* border = App::activeLeafNode == this ? App::theme.active_color : App::theme.border;
-		if (rerender) App::reclear = 3;
-		if (App::reclear != 0) {
-			paintSurface(t_x, t_y, t_w, t_h, App::theme.overlay_background_color, nullptr);
-		} else {
-			App::DrawRect(t_x+App::text_padding, t_y+App::text_padding, t_w-2*App::text_padding, reset->t_h, App::theme.overlay_background_color);
-		}
+		paintSurface(t_x, t_y, t_w, t_h, App::theme.overlay_background_color, nullptr);
 		reset->render();
 
 		const int widths = t_w-2*App::text_padding;
@@ -716,25 +706,22 @@ void GraphWindow::render() {
 		const float plotRadius = App::themeCornerRadius(widths, screenHeight);
 		App::runWithSKIZ(startX, screenStart, widths, screenHeight, [&]() {
 			App::runWithRoundedClip(startX, screenStart, widths, screenHeight, plotRadius, [&]() {
-				if (App::reclear == 0) return;
 				paintSurface(startX, screenStart, widths, screenHeight, App::theme.main_background_color, nullptr);
 				auto lineVals = fromScaledToPixels(0, 0);
 				App::DrawLine(startX, lineVals.second, widths+startX, lineVals.second, 1, App::theme.main_text_color);
 				App::DrawLine(lineVals.first, screenStart, lineVals.first, screenStart+screenHeight, 1, App::theme.main_text_color);
 				for (auto& data : allData) {
 					if (!data.function_edit) continue;
-					if (rerender) {
-						const auto expression = MST::toString(data.function_edit->getFullText());
-						auto samples = GraphFunction::sample(expression, xmin, xmax, ymin, ymax, widths);
-						data.function_status = samples.hasRealValues ? "Use x; e.g. x^2, sin(x), sqrt(x)" : "Check expression / real domain (use x)";
-						data.function_lines.clear();
-						for (const auto& segment : samples.segments) {
-							DrawLine line;
-							line.x = segment.x1; line.y = segment.y1;
-							line.endX = segment.x2; line.endY = segment.y2;
-							line.c = data.c;
-							data.function_lines.push_back(line);
-						}
+					const auto expression = MST::toString(data.function_edit->getFullText());
+					auto samples = GraphFunction::sample(expression, xmin, xmax, ymin, ymax, widths);
+					data.function_status = samples.hasRealValues ? "Use x; e.g. x^2, sin(x), sqrt(x)" : "Check expression / real domain (use x)";
+					data.function_lines.clear();
+					for (const auto& segment : samples.segments) {
+						DrawLine line;
+						line.x = segment.x1; line.y = segment.y1;
+						line.endX = segment.x2; line.endY = segment.y2;
+						line.c = data.c;
+						data.function_lines.push_back(line);
 					}
 					for (const auto& segment : data.function_lines) {
 						auto a = fromScaledToPixels(segment.x, segment.y);
@@ -760,8 +747,7 @@ void GraphWindow::render() {
 				paintSurface(startX, screenStart, widths, screenHeight, nullptr, border);
 			});
 		});
-		if (App::reclear != 0) rerender = false;
-
+		
 		const int dataStart = screenStart+screenHeight+App::text_padding;
 		const int dataHeight = (t_y+t_h)-dataStart-App::text_padding;
 		const float dataRadius = App::themeCornerRadius(widths, dataHeight);
@@ -829,9 +815,9 @@ bool GraphWindow::on_mouse_button_event(int button, int action, int mods) {
 		
 		selectingSquare = false;
 		canSelect = false;
-		rerender = true;
+		App::rerender = true;
 	}else if (moving && action == GLFW_RELEASE && button == GLFW_MOUSE_BUTTON_RIGHT) {
-		rerender = true;
+		App::rerender = true;
 		moving = false;
 	}else if (App::mouseX >= startX && App::mouseX <= startX+widths && App::mouseY >= screenStart && App::mouseY <= screenStart+screenHeight) {
 		if (!moving && !selectingSquare && action == GLFW_PRESS && button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -895,7 +881,7 @@ bool GraphWindow::on_mouse_move_event() {
 		squareStartX = App::mouseX;
 		squareStartY = App::mouseY;
 		
-		rerender = true;
+		App::rerender = true;
 	}
 	
 	return Widget::on_mouse_move_event();
@@ -904,7 +890,7 @@ bool GraphWindow::on_mouse_move_event() {
 void GraphWindow::executeAction(WidgetActionType t) {
 	if (t == WidgetActionType::THEME_CALCULATED) {
 		setColors();
-		rerender = true;
+		App::rerender = true;
 	}
 }
 

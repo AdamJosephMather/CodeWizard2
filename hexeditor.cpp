@@ -51,7 +51,7 @@ void HexEditor::position(int x, int y, int width, int height) {
 			scroll = 0.0;
 		}
 		
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 }
 
@@ -83,7 +83,7 @@ void HexEditor::openFile(FileInfo* f) {
 		max_scroll_vert -= 1;
 	}
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 }
 
 bool HexEditor::on_scroll_event(double xchange, double ychange) {
@@ -93,7 +93,7 @@ bool HexEditor::on_scroll_event(double xchange, double ychange) {
 	
 	scroll_change += ychange*6;
 	DO_POSITION = true;
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	return false;
 }

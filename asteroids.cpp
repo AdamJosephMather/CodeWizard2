@@ -75,7 +75,7 @@ void Asteroids::position(int winx, int winy, int winw, int winh) {
 		a->rel_screen_s = truewidth;
 	}
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	if (!playing) {
 		return;

@@ -282,7 +282,6 @@ public:
 	bool fit_content = false;
 	bool DO_POSITION = false;
 	bool WAS_ACTIVE = false;
-	bool DID_POSITION = false;
 	
 	int tabWidth = 4;
 	bool useTabs = true;

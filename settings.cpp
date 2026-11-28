@@ -355,7 +355,7 @@ void Settings::position(int x, int y, int w, int h) {
 		if (scroll_change < 0.1 && scroll_change > -0.1) change = scroll_change;
 		scrolled_to += change;
 		scroll_change -= change;
-		App::time_till_regular = 2;
+		App::rerender = true;
 	}
 	before = nullptr;
 	Widget::position(x, y, w, h);
@@ -571,7 +571,7 @@ bool Settings::on_scroll_event(double xchange, double ychange) {
 	}
 	
 	scroll_change = std::clamp(scrolled_to + scroll_change + ychange * 6 * TextRenderer::get_text_height(), 0.0, (double)max_scroll) - scrolled_to;
-	App::time_till_regular = 2;
+	App::rerender = true;
 	return true;
 }
 
@@ -614,14 +614,14 @@ bool Settings::validate_input(SettingsFloat* el) {
 			return false;
 		}
 		
-		App::reclear = 3;
+		App::rerender = true;
 	}else if (el->key_name == "smooth_scroll") {
 		if (el->value <= 0 || el->value > 1) {
 			el->value = el->default_value;
 			return false;
 		}
 		
-		App::reclear = 3;
+		App::rerender = true;
 	}else if (el->key_name == "c_saturation") {
 		if (el->value < 0 || el->value > 1) {
 			el->value = el->default_value;

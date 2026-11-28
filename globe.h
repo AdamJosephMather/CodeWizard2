@@ -4,13 +4,6 @@
 #include "button.h"
 #include "widget.h"
 
-struct OldGlobeRenderState {
-	int t_x = -1;
-	int t_y = -1;
-	int t_w = -1;
-	int t_h = -1;
-};
-
 struct Vec3 {
 	float x = 0;
 	float y = 0;
@@ -50,9 +43,6 @@ public:
 	bool dragging = false;
 	int was_at_x = 0;
 	int was_at_y = 0;
-	
-	OldGlobeRenderState OLDSTATE = {};
-	bool rerender = true;
 	
 	float rotation_z = 0;
 	float rotation_x = 0;

@@ -16,8 +16,7 @@ void Toast::position(int x, int y, int width, int height) {
 	if (time != -1) {
 		if (glfwGetTime()-time > 4) {
 			time = -1;
-			App::time_till_regular = 2;
-			App::reclear = 3;
+			App::rerender = true;
 		}
 	}
 }
@@ -44,8 +43,7 @@ void Toast::render() {
 	
 	if (time != -1) {
 		if (displayOffset != 0) {
-			App::time_till_regular = 2;
-			App::reclear = 3;
+			App::rerender = true;
 		}
 		
 		displayOffset *= (1.0 - 0.1 * App::settings->getValue("anim_speed", 1.0f));
@@ -59,8 +57,7 @@ void Toast::render() {
 		
 		drawToast(x_disp, w_disp);
 	}else if (displayOffset >= 0) {
-		App::time_till_regular = 2;
-		App::reclear = 3;
+		App::rerender = true;
 		
 		displayOffset += ((float)t_w-displayOffset)*.1*App::settings->getValue("anim_speed", 1.0f);
 		
@@ -82,6 +79,5 @@ void Toast::displayMessage(MST::MonoString displ_text) {
 	time = glfwGetTime();
 	displayOffset = t_w;
 	closingOpacity = 1.0;
-	App::time_till_regular = 2;
-	App::reclear = 3;
+	App::rerender = true;
 }

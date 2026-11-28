@@ -89,7 +89,7 @@ void FileTree::deleteTree(TreeStructure* node) {
 
 void FileTree::fillOutTree(TreeStructure* el) {
 	fillOutTreeImpl(el, openpaths, FileBackends::current());
-	App::time_till_regular = 2;
+	App::rerender = true;
 }
 
 void FileTree::fillOutTreeImpl(TreeStructure* el, const std::vector<std::string>& expanded, const std::shared_ptr<FileBackend>& backend) {
@@ -156,7 +156,6 @@ void FileTree::refreshAsync() {
 			deleteTree(old_root);
 		}
 		refresh_in_progress = false;
-		App::time_till_regular = 2;
 		App::rerender = true;
 	});
 }
@@ -215,7 +214,7 @@ void FileTree::position(int x, int y, int w, int h) {
 		if (pending < 0.1 && pending > -0.1) change = pending;
 		offset += change;
 		pending -= change;
-		App::time_till_regular = 2;
+		App::rerender = true;
 	};
 	animateScroll(scrolled_to_vert, scroll_vertical_change);
 	animateScroll(scrolled_to_horz, scroll_horizontal_change);
@@ -321,7 +320,7 @@ bool FileTree::on_scroll_event(double xchange, double ychange){
 	
 	scroll_vertical_change = std::clamp(scrolled_to_vert + scroll_vertical_change + ychange * 6, 0.0, max_scroll_vert) - scrolled_to_vert;
 	scroll_horizontal_change = std::clamp(scrolled_to_horz + scroll_horizontal_change + xchange * 6 * TextRenderer::get_text_width(1), 0.0, max_scroll_horz) - scrolled_to_horz;
-	App::time_till_regular = 2;
+	App::rerender = true;
 	
 	return true;	
 }

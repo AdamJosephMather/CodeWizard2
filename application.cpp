@@ -51,7 +51,7 @@
 
 int App::major_version = 2;
 int App::minor_version = 6;
-int App::patch_version = 7; // 🚀 (we now support emojis)
+int App::patch_version = 8; // 🚀 (we now support emojis)
 
 const std::vector<int> version = {App::major_version, App::minor_version, App::patch_version};
 
@@ -69,8 +69,6 @@ std::vector<Widget*> App::all_widgets = {};
 HWND App::window_handle = nullptr;
 #endif
 
-bool App::last_transparency_w_clear = false;
-int App::reclear = 3;
 bool App::darkmode = ThemeBuild::build_dark_mode;
 std::string App::empty = "";
 
@@ -165,10 +163,8 @@ double App::lastTime = 0.0;
 int App::frameCount = 0;
 
 std::atomic<bool> App::running = true;
-bool App::rerender = true;
-int App::time_till_regular = 40;
-bool App::forceWaitTime = false;
-double App::lastUpdate = 0;
+std::atomic<bool> App::rerender{true};
+int App::renderFramesLeft = 40;
 
 std::unordered_map<std::string, Language> App::languagemap = {};
 std::unordered_map<std::string, LanguageServerClient*> App::lsp_client_map = {};
@@ -419,8 +415,6 @@ bool App::Init() {
 	});
 	glfwSetWindowRefreshCallback(window, [](GLFWwindow*) {
 		rerender = true;
-		time_till_regular = std::max(time_till_regular, 2);
-		DoFullRenderWithoutInput();
 	});
 	glfwSetCharCallback(window, character_callback);
 	
@@ -442,7 +436,6 @@ bool App::Init() {
 	TextRenderer::after_font_change = [&](){
 		text_padding = std::min(TextRenderer::get_text_width(1), TextRenderer::get_text_height()) * 0.5;
 		recheckmenusizing = true;
-		reclear = 3;
 		rerender = true;
 	};
 	
@@ -554,8 +547,6 @@ bool App::Init() {
 
 void App::updateTransparency(bool transparent) {
 	rerender = true;
-	reclear = 3;
-	time_till_regular = std::max(time_till_regular, 2);
 #ifdef _WIN32
 	HMODULE hUser = GetModuleHandleW(L"user32.dll");
 	if (!hUser) return;
@@ -640,21 +631,18 @@ void App::restartLSPs() {
 
 void App::adding_panel() {
 	rerender = true;
-	reclear = 3;
 	curr_removing_panel = false;
 	curr_adding_panel = true;
 }
 
 void App::removing_panel() {
 	rerender = true;
-	reclear = 3;
 	curr_adding_panel = false;
 	curr_removing_panel = true;
 }
 
 void App::nada_panel() {
 	rerender = true;
-	reclear = 3;
 	curr_removing_panel = false;
 	curr_adding_panel = false;
 }
@@ -721,7 +709,6 @@ LRESULT CALLBACK App::CustomWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 			BeginPaint(hwnd, &paint);
 			EndPaint(hwnd, &paint);
 			rerender = true;
-			time_till_regular = std::max(time_till_regular, 2);
 			DoFullRenderWithoutInput();
 			return 0;
 		}
@@ -777,20 +764,17 @@ LRESULT CALLBACK App::CustomWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
 			// These RECTs describe proposed outer bounds, not the actual client size.
 			// Let GLFW's WM_SIZE handling report the committed size instead.
 			rerender = true;
-			time_till_regular = std::max(time_till_regular, 2);
 			InvalidateRect(hwnd, NULL, FALSE);
 			break;
 		}case WM_WINDOWPOSCHANGED:
 		case WM_DISPLAYCHANGE:
 		case WM_EXITSIZEMOVE: {
 			rerender = true;
-			time_till_regular = std::max(time_till_regular, 2);
 			InvalidateRect(hwnd, NULL, FALSE);
 			break;
 		}case WM_DPICHANGED: {
 			// GLFW applies the suggested bounds and updates its content-scale state.
 			rerender = true;
-			time_till_regular = std::max(time_till_regular, 2);
 			break;
 		}case WM_NCMOUSEMOVE: {
 			POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -1310,14 +1294,13 @@ void App::DrawShip(int x, int y, int s, double r, Color* color, bool drawfire) {
 	glPopMatrix();
 }
 
-void App::DoFullRenderWithoutInput() {
+int App::DoFullRenderWithoutInput() {
 	if (!renderReady || !window) {
-		return;
+		return 0;
 	}
 	if (renderInProgress) {
 		rerender = true;
-		time_till_regular = std::max(time_till_regular, 2);
-		return;
+		return 0;
 	}
 	struct RenderGuard {
 		RenderGuard() { renderInProgress = true; }
@@ -1330,11 +1313,8 @@ void App::DoFullRenderWithoutInput() {
 	glfwGetFramebufferSize(window, &framebufferW, &framebufferH);
 	if (liveW <= 0 || liveH <= 0 || framebufferW <= 0 || framebufferH <= 0 ||
 		glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
-		// The main loop still polls events while minimized; avoid a busy spin.
-		if (forceWaitTime) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(140));
-		}
-		return;
+		// Window minimized/zero-size: the caller waits before re-checking.
+		return 2;
 	}
 	if (liveW != WINDOW_WIDTH || liveH != WINDOW_HEIGHT) {
 		resize_callback(window, liveW, liveH);
@@ -1383,7 +1363,7 @@ void App::DoFullRenderWithoutInput() {
 			
 			storedsearches.added_already = storedsearches.storedsearches.size();
 			storedsearches.updateSomething = false;
-			time_till_regular = 2;
+			rerender = true;
 		}
 	}
 	
@@ -1418,41 +1398,27 @@ void App::DoFullRenderWithoutInput() {
 		checkMenubarVisibility();
 	}
 	
-	//render
-	
-	
-	if (!rerender && time_till_regular == 0 && reclear == 0) {
-		lock.unlock();
-		if (forceWaitTime && !replaying_macro) { // we don't want to hold up operations happening over multiple frames (think highlighting out of view lines that we don't need to re-render for)
-			int time = 10;
-			
-			if (currentTime-lastUpdate > 5) { 
-				time = 140; // go to 'sleep' if we haven't updated anything in the last x seconds this is roughly 7 fps
-			}
-			std::this_thread::sleep_for(std::chrono::milliseconds(time));
-		}else {
-			lastUpdate = currentTime;
-		}
+	// Consume the rerender flag into the frame budget, then decide idle vs present.
+	if (rerender) {
+		renderFramesLeft = std::max(renderFramesLeft, 2);
+		rerender = false;
+	}
 
-		return;
+	if (renderFramesLeft <= 0) {
+		lock.unlock();
+		return 0;
 	}
-	
-	time_till_regular -= 1;
-	if (time_till_regular < 0) {
-		time_till_regular = 0;
-	}
-	
+
+	renderFramesLeft -= 1;
+
 	if (pending_window_title != "") {
 		glfwSetWindowTitle(window, pending_window_title.c_str());
 		pending_window_title = "";
 	}
-	
-	lastUpdate = currentTime;
-	
+
 	// A swapped default back buffer has undefined contents. Rebuild every frame
 	// that we present, including widgets that normally skip unchanged content.
 	// The idle path above still avoids both drawing and swapping.
-	reclear = std::max(reclear, 1);
 	glViewport(0, 0, framebufferW, framebufferH);
 	glDisable(GL_SCISSOR_TEST);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); // we need to overwrite everything now (rgb and a)
@@ -1467,7 +1433,6 @@ void App::DoFullRenderWithoutInput() {
 	glClearStencil(0);
 	glStencilMask(0xff);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-	last_transparency_w_clear = settings->getValue("use_transparency", false);
 	
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE); // don't let anything else touch alpha
 	
@@ -1495,13 +1460,11 @@ void App::DoFullRenderWithoutInput() {
 	}
 	
 	glDisable(GL_SCISSOR_TEST);
-	if (reclear != 0) {
-		reclear -= 1;
-	}
 	
 	lock.unlock(); // swap takes a while (due to vsync), so we can unlock the mutex ahead of time
 	
 	glfwSwapBuffers(window);
+	return 1;
 }
 
 void App::setTextEditHighlighter(Widget* w, std::string name) {
@@ -1653,8 +1616,6 @@ void App::Run() {
 	renderReady = true;
 	while (!glfwWindowShouldClose(window)) {
 		// Handle input/events
-		rerender = false;
-		forceWaitTime = true;
 		if (!keyboard_events.back().empty()) {
 			keyboard_events.push_back({});
 		}
@@ -1690,7 +1651,12 @@ void App::Run() {
 				}
 			}
 		}
-		DoFullRenderWithoutInput();
+		// Nothing rendered => idle. Wait for input instead of sleeping a fixed
+		// interval, so the loop wakes immediately when anything happens.
+		int outcome = DoFullRenderWithoutInput();
+		if (outcome != 1) {
+			glfwWaitEventsTimeout(outcome == 2 ? 0.140 : 0.010);
+		}
 	}
 	renderReady = false;
 	
@@ -1792,7 +1758,7 @@ void App::mouse_button_callback(GLFWwindow* window, int button, int action, int 
 			RemoveWidgetFromParent(STRING_REQUEST_TEXTEDIT);
 			RemoveWidgetFromParent(STRING_REQUEST_LABEL);
 			setActiveLeafNode(nullptr);
-			reclear = 3;
+			rerender = true;
 		}else{
 			return;
 		}
@@ -1913,7 +1879,7 @@ void App::key_callback(GLFWwindow* window, int key, int scancode, int action, in
 			RemoveWidgetFromParent(STRING_REQUEST_TEXTEDIT);
 			RemoveWidgetFromParent(STRING_REQUEST_LABEL);
 			setActiveLeafNode(nullptr);
-			reclear = 3;
+			rerender = true;
 			if (ON_STRING_GIVEN) {
 				ON_STRING_GIVEN(STRING_REQUEST_TEXTEDIT->getFullText());
 			}
@@ -1923,7 +1889,7 @@ void App::key_callback(GLFWwindow* window, int key, int scancode, int action, in
 			RemoveWidgetFromParent(STRING_REQUEST_RECTANGLE);
 			RemoveWidgetFromParent(STRING_REQUEST_TEXTEDIT);
 			RemoveWidgetFromParent(STRING_REQUEST_LABEL);
-			reclear = 3;
+			rerender = true;
 			if (beforeCommandLeafNode && rootelement->widgetexists(beforeCommandLeafNode)){
 				setActiveLeafNode(beforeCommandLeafNode);
 			}else{
@@ -1945,7 +1911,6 @@ void App::key_callback(GLFWwindow* window, int key, int scancode, int action, in
 		curr_removing_panel = false;
 		curr_adding_panel = false;
 		rerender = true;
-		reclear = 3;
 		return;
 	}if (action == GLFW_PRESS && key == GLFW_KEY_O && control && shift) {
 		openFolderSelector();
@@ -2096,7 +2061,7 @@ void App::requestString(const std::string& label, const std::string& initial, St
 	MoveWidget(STRING_REQUEST_LABEL, rootelement);
 	before_reps_request = activeLeafNode;
 	setActiveLeafNode(STRING_REQUEST_TEXTEDIT);
-	reclear = 3;
+	rerender = true;
 }
 
 namespace {
@@ -2452,7 +2417,6 @@ void App::scroll_callback(GLFWwindow* window, double xpos, double ypos) {
 
 void App::resize_callback(GLFWwindow* window, int width, int height) {
 	if (width <= 0 || height <= 0) { return; }
-	reclear = 3;
 	
 	WINDOW_WIDTH = width;
 	WINDOW_HEIGHT = height;
@@ -2536,7 +2500,7 @@ void App::commandUnfocused() {
 		
 		std::string txt = MST::toString(com_p->getFullText());
 		pending_window_title = txt + " - " + WINDOW_TITLE;
-		time_till_regular = 2;
+		rerender = true;
 	}
 	
 	// here let's remove the cp_listbox from the rootwidget
@@ -2544,19 +2508,18 @@ void App::commandUnfocused() {
 		RemoveWidgetFromParent(commandBox);
 	}
 	
-	reclear = 3;
+	rerender = true;
 }
 
 void App::closeFilesList() {
-	reclear = 3;
 	
 	if (filesList && filesList->parent != nullptr) {
 		RemoveWidgetFromParent(filesList);
 	}
+	rerender = true;
 }
 
 void App::openFilesList() {
-	reclear = 3;
 	
 	if (!filesList) { return; }
 	
@@ -2955,7 +2918,7 @@ void App::executeCommandPaletteAction() {
 			gitStatus();
 		}else if (filepath == ":Help") {
 			MoveWidget(helpMenu, rootelement);
-			reclear = 3;
+			rerender = true;
 		}else if (filepath == ":Save Theme Settings To File") {
 			saveThemeToFile();
 		}else if (filepath == ":Load Theme Settings From File") {
@@ -3302,7 +3265,7 @@ void App::setActiveLeafNode(Widget* w) {
 		RemoveWidgetFromParent(STRING_REQUEST_RECTANGLE);
 		RemoveWidgetFromParent(STRING_REQUEST_TEXTEDIT);
 		RemoveWidgetFromParent(STRING_REQUEST_LABEL);
-		reclear = 3;
+		rerender = true;
 	}
 	
 	if (w == commandPalette && activeLeafNode != commandPalette) {
@@ -3866,27 +3829,25 @@ void App::updateFromTintColor(Theme* t) {
 		rootelement->executeAction(WidgetActionType::THEME_CALCULATED);
 	}
 	rerender = true;
-	reclear = std::max(reclear, 1);
 }
 
 void App::displayToast(MST::MonoString text) {
 	if (auto toaster = dynamic_cast<Toast*>(toastBox)) {
 		toaster->displayMessage(text);
 	}
-	time_till_regular = 2;
+	rerender = true;
 }
 
 void App::displayText(MST::MonoString text) {
 	if (auto sn = dynamic_cast<ScrollNotify*>(scrollNotifyBox)) {
 		sn->displayMessage(text);
 	}
-	time_till_regular = 2;
+	rerender = true;
 }
 
 void App::closeMenu() {
 	App::RemoveWidgetFromParent(menu);
-	reclear = 3;
-	App::time_till_regular = 2;
+	rerender = true;
 }
 
 void App::openMenu(int x_offset) {
@@ -3896,6 +3857,5 @@ void App::openMenu(int x_offset) {
 	}
 	
 	MoveWidget(menu, rootelement);
-	reclear = 3;
-	App::time_till_regular = 2;
+	rerender = true;
 }

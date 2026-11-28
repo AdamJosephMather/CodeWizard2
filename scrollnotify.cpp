@@ -25,7 +25,7 @@ void ScrollNotify::render() {
 		text = {};
 	}
 	
-	App::time_till_regular = 2;
+	App::rerender = true;
 	Widget::render();
 }
 

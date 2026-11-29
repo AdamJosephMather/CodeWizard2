@@ -1,10 +1,12 @@
 #pragma once
 
-#include "contextmenu.h"
 #include "scrollbar.h"
 #include "widget.h"
+
+class ContextMenu;
 #include <GLFW/glfw3.h>
 #include "application.h"
+#include <functional>
 
 struct LineDiagnostic {
 	MST::MonoString message;
@@ -145,7 +147,12 @@ public:
 	int end_line = 0;
 	int end_char = 0;
 	
-	ContextMenu* contextmenu = nullptr;
+	// If true, right-clicking this editor shows a context menu (built at show time).
+	bool context_menu_enabled = true;
+
+	// Widget-specific menu options. Called at show-time (right-click) to add extra
+	// options to the menu, after the standard ones.
+	std::function<void(ContextMenu*)> fill_context_menu_extras = nullptr;
 	
 	Color* borderColor;
 	Color* activeBorderColor;

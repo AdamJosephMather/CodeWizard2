@@ -21,6 +21,7 @@
 #include "helper_types.h"
 #include "titlebar.h"
 #include "widget.h"
+#include "contextmenu.h"
 #include <mutex>
 #include "MonoString.cpp"
 
@@ -180,11 +181,11 @@ public:
 	static Widget* filesButton;
 	static Widget* filesList;
 	static Widget* commandBox;
-	static Widget* menu;
+	static ContextMenu* contextMenu;
+	static Widget* contextMenuCreator;
 	static Widget* toastBox;
 	static Widget* scrollNotifyBox;
 	
-	static int currentMenu;
 	static bool recheckmenusizing;
 	
 	static std::vector<std::vector<std::string>> files_in_box;
@@ -334,8 +335,13 @@ public:
 	static std::vector<std::string> extractStringWords(std::string word);
 	static void searchAcrossFiles(const std::string& searchTerm);
 	
-	static void openMenu(int x_offset);
+	// Show a context menu built by the given creator widget (nullptr for the menubar).
+	// The builder is called immediately and adds dynamic options; if the creator
+	// is later destroyed, any of its lambdas will never be invoked.
+	static void showContextMenu(Widget* creator, int x, int y, const std::function<void(ContextMenu*)>& builder);
 	static void closeMenu();
+	static bool widgetExists(Widget* w);
+	static bool contextMenuIsOpenFor(Widget* creator);
 	
 	static void openFolderSelector();
 	static void gitPush();

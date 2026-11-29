@@ -1,4 +1,5 @@
 #include "codeedit.h"
+#include "contextmenu.h"
 #include "brokenstatemenu.h"
 #include "text_renderer.h"
 #include "application.h"
@@ -115,7 +116,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 	});
 	hoverbox->const_parent = this;
 	hoverbox->background_color = App::theme.extras_background_color;
-	hoverbox->contextmenu->is_visible_3 = true;
+	hoverbox->context_menu_enabled = true;
 	hoverbox->id = MST::toMonoString("hoverbox");
 	
 	find_menu_open = false;
@@ -205,55 +206,44 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 	});
 	textedit->scrollbar_vertical = true;
 	textedit->scrollbar_horizontal = true;
-	textedit->contextmenu->is_visible_3 = true;
+	textedit->context_menu_enabled = true;
 	textedit->surface = TextEdit::Surface::Document;
 	textedit->borderColor = nullptr;
 	textedit->activeBorderColor = nullptr;
 	textedit->id = MST::toMonoString("CodeEdit TextEdit");
 	
-	textedit->contextmenu->addSeparaterToMenu();
-	
-	textedit->contextmenu->addToMenu(MST::toMonoString("Comment Out Lines\t(Alt+3)"),   [&](Widget* w){
-		setComments();
-		textedit->contextmenu->is_visible_2 = false;
-	});
-	
-	textedit->contextmenu->addToMenu(MST::toMonoString("Uncomment Lines\t(Alt+4)"),   [&](Widget* w){
-		removeComments();
-		textedit->contextmenu->is_visible_2 = false;
-	});
-	
-	textedit->contextmenu->addSeparaterToMenu();
-	
-	textedit->contextmenu->addToMenu(MST::toMonoString("Goto Def\t(LSP)"),   [&](Widget* w){
-		if (App::lsp_client_map[lsp] && file) {
-			goto_id = App::lsp_client_map[lsp]->requestGotoDefinition(file->filepath, textedit->cursors[0].head_line, textedit->cursors[0].head_char);
-		}
-		textedit->contextmenu->is_visible_2 = false;
-	});
-	
-	textedit->contextmenu->addToMenu(MST::toMonoString("Rename Symbol\t(LSP)"),   [&](Widget* w){
-		if (App::lsp_client_map[lsp] && file) {
-			renamecursor = textedit->cursors[0];
-			if (renamebox->parent != this){
-				App::MoveWidget(renamebox, this);
-				App::setActiveLeafNode(renamebox);
-				App::rerender = true;
+	// Widget-specific context menu options, added at show time (right-click).
+	textedit->fill_context_menu_extras = [this](ContextMenu* menu) {
+		menu->addSeparaterToMenu();
+		menu->addToMenu(MST::toMonoString("Comment Out Lines	(Alt+3)"), [this]() {
+			setComments();
+		});
+		menu->addToMenu(MST::toMonoString("Uncomment Lines	(Alt+4)"), [this]() {
+			removeComments();
+		});
+		menu->addSeparaterToMenu();
+		menu->addToMenu(MST::toMonoString("Goto Def	(LSP)"), [this]() {
+			if (App::lsp_client_map[lsp] && file) {
+				goto_id = App::lsp_client_map[lsp]->requestGotoDefinition(file->filepath, textedit->cursors[0].head_line, textedit->cursors[0].head_char);
 			}
-			renamebox->wasmode = 'n';
-			renamebox->mode = 'i';
-			renamebox->setFullText(MST::MonoString());
-		}
-		
-		textedit->contextmenu->is_visible_2 = false;
-	});
-	
-	textedit->contextmenu->addToMenu(MST::toMonoString("Bureaucracy Check\t(Python)"),   [&](Widget* w){
-		bureaucracyCheckPython();
-		textedit->contextmenu->is_visible_2 = false;
-	});
-	
-	textedit->contextmenu->recalcButtonTexts();
+		});
+		menu->addToMenu(MST::toMonoString("Rename Symbol	(LSP)"), [this]() {
+			if (App::lsp_client_map[lsp] && file) {
+				renamecursor = textedit->cursors[0];
+				if (renamebox->parent != this){
+					App::MoveWidget(renamebox, this);
+					App::setActiveLeafNode(renamebox);
+					App::rerender = true;
+				}
+				renamebox->wasmode = 'n';
+				renamebox->mode = 'i';
+				renamebox->setFullText(MST::MonoString());
+			}
+		});
+		menu->addToMenu(MST::toMonoString("Bureaucracy Check	(Python)"), [this]() {
+			bureaucracyCheckPython();
+		});
+	};
 	
 	showErrorsButton = new Button(nullptr, MST::toMonoString("Show/Hide Errors"), [&](Button* b, int x, int y, int w, int h, int tw, int th){
 		b->t_x = textedit->t_x+textedit->t_w-App::text_padding*2-tw;
@@ -342,7 +332,7 @@ CodeEdit::CodeEdit(Widget* parent, int tabid, App::PosFunction positioner, App::
 				return;
 			}
 			
-			if (textedit->contextmenu->is_visible_2 && hoverbox->parent == this) {
+			if (App::contextMenuIsOpenFor(textedit) && hoverbox->parent == this) {
 				App::RemoveWidgetFromParent(hoverbox);
 				App::rerender = true;
 			}
@@ -780,9 +770,7 @@ void CodeEdit::render() {
 				renderExtras();
 			});
 
-			if (renderTheSplashIfNeeded()) {
-				textedit->contextmenu->render(); // again after textedit because of the splash
-			}
+			renderTheSplashIfNeeded();
 		}
 
 		double currentTime = glfwGetTime();
@@ -1581,7 +1569,7 @@ bool CodeEdit::on_mouse_move_event() {
 			return hoverbox->on_mouse_move_event();
 		}
 		
-		if (textedit->contextmenu->is_visible_2) {
+		if (App::contextMenuIsOpenFor(textedit)) {
 			gottoit = false;
 		}
 		
@@ -1928,7 +1916,7 @@ void CodeEdit::gotoDef(int id, int line1, int character1, int line, int characte
 
 void CodeEdit::hoverRecieved(std::string content, std::string type, int id) {
 	if (virtual_document && !textedit->cursor_in_this && !widgetexists(App::activeLeafNode)) return;
-	if (id != hover_id || textedit->contextmenu->is_visible_2) {
+	if (id != hover_id || App::contextMenuIsOpenFor(textedit)) {
 		return;
 	}
 	

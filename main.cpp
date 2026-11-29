@@ -211,22 +211,24 @@ int main(int argc, char* argv[]) {
 	
 	// Menubar (file/help)
 	
-	ContextMenu* menu = new ContextMenu(nullptr);
-	menu->is_visible_2 = true;
-	menu->is_visible_3 = true;
-	
+	Button* actions_button = nullptr;
 	Button* file_button = new Button(App::tb, MST::toMonoString("File"), [&](Button* button, int x, int y, int w, int h, int tw, int th){
 		button->t_x = App::text_padding;
 		button->t_y = App::text_padding/2;
 		button->t_h -= App::text_padding;
 		
-		if (menu->parent != nullptr && button->cursor_in_this && App::currentMenu != 0) {
+		// Hovering another menubar tab switches to it when the menubar menu is open.
+		if (button->cursor_in_this && App::contextMenu != nullptr && App::contextMenu->is_visible_2 && (App::contextMenuCreator == file_button || App::contextMenuCreator == actions_button) && !App::contextMenuIsOpenFor(button)) {
 			button->ONCLICK(button);
 		}
 	}, [&](Button* button) {
-		menu->clearMenu();
+		if (App::contextMenuIsOpenFor(button)) {
+			App::closeMenu();
+			return;
+		}
 		
-		menu->addToMenu(MST::toMonoString("New File\t(Ctrl+N)"), [](Button*){
+		App::showContextMenu(button, button->t_x, button->t_y + button->t_h, [&](ContextMenu* menu) {
+		menu->addToMenu(MST::toMonoString("New File	(Ctrl+N)"), [](){
 			App::closeMenu();
 			
 			Editor* e = dynamic_cast<Editor*>(App::activeEditor);
@@ -240,7 +242,7 @@ int main(int argc, char* argv[]) {
 			e->createNew(nullptr);
 		});
 		
-		menu->addToMenu(MST::toMonoString("New Jupyter File"), [](Button*){
+		menu->addToMenu(MST::toMonoString("New Jupyter File"), [](){
 			App::closeMenu();
 			auto* editor = dynamic_cast<Editor*>(App::activeEditor);
 			if (!editor) editor = dynamic_cast<Editor*>(App::rootelement->getFirstEditor());
@@ -251,7 +253,7 @@ int main(int argc, char* argv[]) {
 			editor->createNewNotebook();
 		});
 
-		menu->addToMenu(MST::toMonoString("Open File\t(Ctrl+O)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Open File\t(Ctrl+O)"), [](){
 			App::closeMenu();
 			
 			Editor* e = dynamic_cast<Editor*>(App::activeEditor);
@@ -265,44 +267,41 @@ int main(int argc, char* argv[]) {
 			e->fileOpenRequested(nullptr); // triggers a file open
 		});
 		
-		menu->addToMenu(MST::toMonoString("Open Folder\t(Ctrl+Shift+O)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Open Folder\t(Ctrl+Shift+O)"), [](){
 			App::closeMenu();
 			App::openFolderSelector();
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Save All\t(Ctrl+S)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Save All\t(Ctrl+S)"), [](){
 			App::closeMenu();
 			App::displayText(MST::toMonoString("Saving..."));
 			App::save();
 		});
 		
-		menu->recalcButtonTexts();
-		
-		if (menu->parent == nullptr || App::currentMenu != 0) {
-			App::openMenu(button->t_x);
-		}else { // only close the menu if it's open to this tab
-			App::closeMenu();
-		}
-		
-		App::currentMenu = 0;
+		});
 	});
 	file_button->border_color = nullptr;
 	file_button->background_color = nullptr;
 	
-	Button* actions_button = new Button(App::tb, MST::toMonoString("Actions"), [&](Button* button, int x, int y, int w, int h, int tw, int th){
+	actions_button = new Button(App::tb, MST::toMonoString("Actions"), [&](Button* button, int x, int y, int w, int h, int tw, int th){
 		button->t_x = file_button->t_x+file_button->t_w+App::text_padding;
 		button->t_y = App::text_padding/2;
 		button->t_h -= App::text_padding;
 		
-		if (menu->parent != nullptr && button->cursor_in_this && App::currentMenu != 1) {
+		// Hovering another menubar tab switches to it when the menubar menu is open.
+		if (button->cursor_in_this && App::contextMenu != nullptr && App::contextMenu->is_visible_2 && (App::contextMenuCreator == file_button || App::contextMenuCreator == actions_button) && !App::contextMenuIsOpenFor(button)) {
 			button->ONCLICK(button);
 		}
 	}, [&](Button* button) {
-		menu->clearMenu();
+		if (App::contextMenuIsOpenFor(button)) {
+			App::closeMenu();
+			return;
+		}
 		
-		menu->addToMenu(MST::toMonoString("Run\t(F5)"), [](Button*){
+		App::showContextMenu(button, button->t_x, button->t_y + button->t_h, [&](ContextMenu* menu) {
+		menu->addToMenu(MST::toMonoString("Run	(F5)"), [](){
 			App::closeMenu();
 			App::key_callback(App::window, GLFW_KEY_F5, 0, GLFW_PRESS, 0); // no scancode no mods
 			App::key_callback(App::window, GLFW_KEY_F5, 0, GLFW_RELEASE, 0);
@@ -310,52 +309,52 @@ int main(int argc, char* argv[]) {
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Git Push"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Git Push"), [](){
 			App::closeMenu();
 			App::gitPush();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Git Pull"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Git Pull"), [](){
 			App::closeMenu();
 			App::gitPull();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Git Force Pull"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Git Force Pull"), [](){
 			App::closeMenu();
 			App::gitForcePull();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Git Status"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Git Status"), [](){
 			App::closeMenu();
 			App::gitStatus();
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Run FixIt\t(Spaces->Tabs)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Run FixIt\t(Spaces->Tabs)"), [](){
 			App::closeMenu();
 			App::fixIt();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Undo FixIt\t(Tabs->Spaces)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Undo FixIt\t(Tabs->Spaces)"), [](){
 			App::closeMenu();
 			App::undoFixIt();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Python Bureaucracy Check"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Python Bureaucracy Check"), [](){
 			App::closeMenu();
 			App::runBureaucracyCheck();
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Toggle Macro Recording\t(F12)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Toggle Macro Recording\t(F12)"), [](){
 			App::closeMenu();
 			App::key_callback(App::window, GLFW_KEY_F12, 0, GLFW_PRESS, 0); // no scancode no mods
 			App::key_callback(App::window, GLFW_KEY_F12, 0, GLFW_RELEASE, 0);
 		});
 		
-		menu->addToMenu(MST::toMonoString("Toggle Macro Replay\t(F11)"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Toggle Macro Replay\t(F11)"), [](){
 			App::closeMenu();
 			App::key_callback(App::window, GLFW_KEY_F11, 0, GLFW_PRESS, 0); // no scancode no mods
 			App::key_callback(App::window, GLFW_KEY_F11, 0, GLFW_RELEASE, 0);
@@ -363,66 +362,58 @@ int main(int argc, char* argv[]) {
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Restart Language Servers"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Restart Language Servers"), [](){
 			App::closeMenu();
 			App::restartLSPs();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Open `languages.json` File"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Open `languages.json` File"), [](){
 			App::closeMenu();
 			App::openLanguagesFile();
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Save Theme To File"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Save Theme To File"), [](){
 			App::closeMenu();
 			App::saveThemeToFile();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Load Theme From File"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Load Theme From File"), [](){
 			App::closeMenu();
 			App::loadThemeFromFile();
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Widget Count"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Widget Count"), [](){
 			App::closeMenu();
 			App::displayToast(MST::toMonoString("There are: " + std::to_string(App::all_widgets.size())+" open widgets."));
 		});
 		
-		menu->addToMenu(MST::toMonoString("Test Text Line"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Test Text Line"), [](){
 			App::closeMenu();
 			App::displayText(MST::toMonoString("Example Text Line Message."));
 		});
 		
-		menu->addToMenu(MST::toMonoString("Test Toast Box"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Test Toast Box"), [](){
 			App::closeMenu();
 			App::displayToast(MST::toMonoString("Example Toast Message."));
 		});
 		
 		menu->addSeparaterToMenu();
 		
-		menu->addToMenu(MST::toMonoString("Connect SSH"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Connect SSH"), [](){
 			App::closeMenu();
 			App::connectSSH();
 		});
 		
-		menu->addToMenu(MST::toMonoString("Disconnect SSH"), [](Button*){
+		menu->addToMenu(MST::toMonoString("Disconnect SSH"), [](){
 			App::closeMenu();
 			App::disconnectSSH();
 		});
 		
-		menu->recalcButtonTexts();
-		
-		if (menu->parent == nullptr || App::currentMenu != 1) {
-			App::openMenu(button->t_x);
-		}else { // only close the menu if it's open to this tab
-			App::closeMenu();
-		}
-		
-		App::currentMenu = 1;
+		});
 	});
 	actions_button->border_color = nullptr;
 	actions_button->background_color = nullptr;
@@ -439,7 +430,6 @@ int main(int argc, char* argv[]) {
 		}
 		App::closeMenu();
 		App::rerender = true;
-		App::currentMenu = 2;
 	});
 	help_button->border_color = nullptr;
 	help_button->background_color = nullptr;
@@ -547,7 +537,6 @@ int main(int argc, char* argv[]) {
 	App::filesButton = filesButton;
 	App::filesList = filesList;
 	App::scrollNotifyBox = displayMessage;
-	App::menu = menu;
 	
 	HelpMenu* helpMenu = new HelpMenu(nullptr);
 	App::helpMenu = helpMenu;

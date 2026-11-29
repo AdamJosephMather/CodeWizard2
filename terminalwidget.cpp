@@ -1,3 +1,4 @@
+#include "contextmenu.h"
 #include "terminalwidget.h"
 #include "application.h"
 #include "terminal.h"
@@ -53,27 +54,6 @@ TerminalWidget::TerminalWidget(Widget* parent)  : Widget(parent) {
 		App::MoveWidget(ajm_asv3_tm, this);
 	}
 	
-	contextmenu = new ContextMenu(this);
-	contextmenu->is_visible_2 = false;
-	contextmenu->is_visible_3 = true;
-	
-	contextmenu->addToMenu(MST::toMonoString("Copy\t(Ctrl+C)"),  [&](Widget* w){
-		std::string txt = selection_text();
-		if (!txt.empty()) {
-			SetClipboardText(txt.c_str());
-			clear_selection();
-		}
-		contextmenu->is_visible_2 = false;
-		App::rerender = true;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Paste\t(Ctrl+V)"), [&](Widget* w){
-		term->sendText(GetClipboardText());
-		contextmenu->is_visible_2 = false;
-		App::rerender = true;
-	});
-	
-	contextmenu->recalcButtonTexts();
 	
 	reset_client();
 }
@@ -688,8 +668,6 @@ bool TerminalWidget::on_mouse_button_event(int button, int action, int mods) {
 	std::lock_guard<std::recursive_mutex> lock(m_term_mutex);
 	if (!is_visible || !term || settingup) return false;
 	
-	if (contextmenu->is_visible_2 && contextmenu->is_visible_3 && contextmenu->on_mouse_button_event(button, action, mods)) { return true; }
-	
 	if (ajm_asv3_tm->parent == this) {
 		if (ajm_asv3_tm->on_mouse_button_event(button, action, mods)) {
 			return true;
@@ -713,7 +691,7 @@ bool TerminalWidget::on_mouse_button_event(int button, int action, int mods) {
 	// --- Terminal-side selection when the app does NOT want mouse ---
 	if (left && !term->appWantsMouse()) {
 		if (press) {
-			contextmenu->is_visible_2 = false;
+			App::closeMenu();
 			App::rerender = true;
 			selecting = true;
 			int doc = term->docLineIdForScreenRow(row);
@@ -731,30 +709,20 @@ bool TerminalWidget::on_mouse_button_event(int button, int action, int mods) {
 			return true;
 		}
 	}else if (right && !term->appWantsMouse() && press) {
-		contextmenu->is_visible_2 = true;
-		contextmenu->x_loc = App::mouseX;
-		contextmenu->y_loc = App::mouseY;
-		
-		contextmenu->position(t_x, t_y, t_w, t_h);
-		
-		bool updtit = false;
-		int nx = App::mouseX;
-		int ny = App::mouseY;
-		
-		if (contextmenu->t_x + contextmenu->t_w > t_w+t_x) {
-			updtit = true;
-			nx -= contextmenu->t_w;
-		}
-		if (contextmenu->t_y + contextmenu->t_h > t_h+t_y) {
-			updtit = true;
-			ny -= contextmenu->t_h;
-		}
-		
-		if (updtit) {
-			contextmenu->x_loc = nx;
-			contextmenu->y_loc = ny;
-			contextmenu->position(nx, ny, t_w, t_h);
-		}
+		App::showContextMenu(this, App::mouseX, App::mouseY, [this](ContextMenu* menu) {
+			menu->addToMenu(MST::toMonoString("Copy	(Ctrl+C)"), [this]() {
+				std::string txt = selection_text();
+				if (!txt.empty()) {
+					SetClipboardText(txt.c_str());
+					clear_selection();
+				}
+				App::rerender = true;
+			});
+			menu->addToMenu(MST::toMonoString("Paste	(Ctrl+V)"), [this]() {
+				term->sendText(GetClipboardText());
+				App::rerender = true;
+			});
+		});
 
 		// Do not fall through and encode this same right-click for the PTY.
 		return true;

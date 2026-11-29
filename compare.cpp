@@ -152,7 +152,7 @@ Compare::Compare(Widget* parent, App::PosFunction positioner) : Widget(parent) {
 	textedit->scrollbar_horizontal = true;
 	textedit->alreadyHighlighted = true;
 	textedit->allow_edits = false;
-	textedit->contextmenu->is_visible_3 = true;
+	textedit->context_menu_enabled = true;
 	
 	line_numbers->setTextedit(textedit);
 }

@@ -64,6 +64,7 @@ public:
 	
 	TextEdit* textedit;
 	LineNumbers* line_numbers;
+
 	
 	CW_SyntaxEngine* highlighter = nullptr;
 	

@@ -6,7 +6,7 @@ ContextMenu::ContextMenu(Widget* parent) : Widget(parent) {
 }
 
 void ContextMenu::render() {
-	if (!is_visible || !is_visible_2 || !is_visible_3) {
+	if (!is_visible || !is_visible_2) {
 		return;
 	}
 	
@@ -36,7 +36,7 @@ void ContextMenu::render() {
 }
 
 void ContextMenu::position(int x, int y, int width, int height) {
-	if (!is_visible || !is_visible_2 || !is_visible_3) {
+	if (!is_visible || !is_visible_2) {
 		return;
 	}
 	
@@ -55,7 +55,7 @@ void ContextMenu::position(int x, int y, int width, int height) {
 	}
 }
 
-void ContextMenu::addToMenu(MST::MonoString name, Button::OnClick onclick) {
+void ContextMenu::addToMenu(MST::MonoString name, OnClick onclick) {
 	Button* b = new Button(this, name, [&](Widget *btn, int x, int y, int av_width, int av_height, int w, int h) {
 		btn->t_x = t_x+App::text_padding+App::border_width;
 		btn->t_y = runningypos;
@@ -63,7 +63,14 @@ void ContextMenu::addToMenu(MST::MonoString name, Button::OnClick onclick) {
 		btn->t_h = h - App::text_padding;
 		maxwidth = fmax(maxwidth, w);
 		runningypos += btn->t_h + App::text_padding;
-	}, onclick);
+	}, [&, onclick = onclick](Button* btn) {
+		// Guarantee the widget that built this menu is still alive before calling any of its lambdas.
+		Widget* creator = App::contextMenuCreator;
+		if (creator == nullptr || App::widgetExists(creator)) {
+			onclick();
+		}
+		App::closeMenu();
+	});
 	b->alignLeft = true;
 	b->background_color = nullptr;
 	b->background_color_hover = App::theme.hover_background_color;
@@ -126,7 +133,7 @@ void ContextMenu::clearMenu() {
 }
 
 bool ContextMenu::on_mouse_button_event(int button, int action, int mods) {
-	if (!is_visible || !is_visible_2 || !is_visible_3) {
+	if (!is_visible || !is_visible_2) {
 		return false;
 	}
 	

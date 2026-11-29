@@ -1,3 +1,4 @@
+#include "contextmenu.h"
 #include "textedit.h"
 #include "text_renderer.h"
 #include "application.h"
@@ -99,59 +100,6 @@ TextEdit::TextEdit(Widget* parent, App::PosFunction fnct) : Widget(parent) {
 	};
 	scrollbar_h->horizontal = true;
 	
-	contextmenu = new ContextMenu(this);
-	contextmenu->is_visible_2 = false;
-	
-	contextmenu->addToMenu(MST::toMonoString("Undo\t(Ctrl+Z)"), [&](Widget* w){
-		activateUndo();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Redo\t(Ctrl+Shift+Z)"), [&](Widget* w){
-		activateRedo();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addSeparaterToMenu();
-	
-	contextmenu->addToMenu(MST::toMonoString("Cut\t(Ctrl+X)"),   [&](Widget* w){
-		cut();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Copy\t(Ctrl+C)"),  [&](Widget* w){
-		copy();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Paste\t(Ctrl+V)"), [&](Widget* w){
-		paste();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addSeparaterToMenu();
-	
-	contextmenu->addToMenu(MST::toMonoString("Toggle Mark\t(Ctrl+M)"), [&](Widget* w){
-		toggleMark();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Next Mark\t(Alt+Right)"), [&](Widget* w){
-		gotoNextMark();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Prev Mark\t(Alt+Left)"), [&](Widget* w){
-		gotoPrevMark();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->addToMenu(MST::toMonoString("Clear Marks"), [&](Widget* w){
-		clearMarks();
-		contextmenu->is_visible_2 = false;
-	});
-	
-	contextmenu->recalcButtonTexts();
 }
 
 Cursor TextEdit::findText(bool forwards, const MST::MonoString& tofind, bool case_sensitive, Cursor start) {
@@ -456,7 +404,7 @@ void TextEdit::setFullLines(std::vector<MST::MonoString> lns) {
 	}
 	
 	DO_POSITION = true;
-	contextmenu->is_visible_2 = false;
+	App::closeMenu();
 }
 
 void TextEdit::detectIndentation(const std::vector<MST::MonoString>& lns) {
@@ -2175,7 +2123,7 @@ bool TextEdit::on_key_event(int key, int scancode, int action, int mods) {
 			return true;
 		}
 		
-		contextmenu->is_visible_2 = false;
+		App::closeMenu();
 		
 		return handleUserKey(key, scancode, action, mods);
 	}
@@ -2786,43 +2734,60 @@ bool TextEdit::on_mouse_button_event(int button, int action, int mods) {
 	
 	if (scrollbar_vertical && scrollbar_v->on_mouse_button_event(button, action, mods)) { return true; };
 	if (scrollbar_horizontal && scrollbar_h->on_mouse_button_event(button, action, mods)) { return true; };
-	if (contextmenu->is_visible_2 && contextmenu->is_visible_3 && contextmenu->on_mouse_button_event(button, action, mods)) { return true; }
 	
 	if (App::activeLeafNode != this) {
 		return false;
 	}
 	
 	if (action == GLFW_PRESS && button == GLFW_MOUSE_BUTTON_RIGHT){
-		contextmenu->is_visible_2 = true;
-		contextmenu->x_loc = mx;
-		contextmenu->y_loc = my;
-		
-		contextmenu->position(t_x, t_y, t_w, t_h);
-		
-		bool updtit = false;
-		int nx = mx;
-		int ny = my;
-		
-		if (contextmenu->t_x + contextmenu->t_w > t_w+t_x) {
-			updtit = true;
-			nx -= contextmenu->t_w;
-		}
-		if (contextmenu->t_y + contextmenu->t_h > t_h+t_y) {
-			updtit = true;
-			ny -= contextmenu->t_h;
-		}
-		
-		if (updtit) {
-			contextmenu->x_loc = nx;
-			contextmenu->y_loc = ny;
-			contextmenu->position(nx, ny, t_w, t_h);
+		if (context_menu_enabled) {
+			App::showContextMenu(this, mx, my, [this](ContextMenu* menu) {
+				if (allow_edits) {
+					menu->addToMenu(MST::toMonoString("Undo	(Ctrl+Z)"), [this](){
+						activateUndo();
+					});
+					menu->addToMenu(MST::toMonoString("Redo	(Ctrl+Shift+Z)"), [this](){
+						activateRedo();
+					});
+					menu->addSeparaterToMenu();
+					menu->addToMenu(MST::toMonoString("Cut	(Ctrl+X)"),   [this](){
+						cut();
+					});
+				}
+				menu->addToMenu(MST::toMonoString("Copy	(Ctrl+C)"),  [this](){
+					copy();
+				});
+				if (allow_edits) {
+					menu->addToMenu(MST::toMonoString("Paste	(Ctrl+V)"), [this](){
+						paste();
+					});
+				}
+				if (t_h > 2*TextRenderer::get_text_height()) { // short menus don't need marks'
+					menu->addSeparaterToMenu();
+					menu->addToMenu(MST::toMonoString("Toggle Mark	(Ctrl+M)"), [this](){
+						toggleMark();
+					});
+					menu->addToMenu(MST::toMonoString("Next Mark	(Alt+Right)"), [this](){
+						gotoNextMark();
+					});
+					menu->addToMenu(MST::toMonoString("Prev Mark	(Alt+Left)"), [this](){
+						gotoPrevMark();
+					});
+					menu->addToMenu(MST::toMonoString("Clear Marks"), [this](){
+						clearMarks();
+					});
+				}
+				if (fill_context_menu_extras) {
+					fill_context_menu_extras(menu);
+				}
+			});
 		}
 		
 		if (cursors[0].anchor_char != cursors[0].head_char || cursors[0].anchor_line != cursors[0].head_line) {
 			return true; // only skip the cursor changing position if there's no selection
 		}
 	}else if (action == GLFW_PRESS){
-		contextmenu->is_visible_2 = false;
+		App::closeMenu();
 	}
 	
 	if (action == GLFW_PRESS) {

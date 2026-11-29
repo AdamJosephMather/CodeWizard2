@@ -5,7 +5,6 @@
 #include "widget.h"
 #include "checkbox.h"
 #include <sio_client.h>
-#include "contextmenu.h"
 
 class TerminalWidget : public Widget {
 public:
@@ -15,7 +14,6 @@ public:
 	
 	Widget* findTerminal();
 	
-	ContextMenu* contextmenu;
 	
 	bool settingup = true;
 	

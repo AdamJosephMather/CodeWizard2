@@ -79,7 +79,6 @@ int App::moveMouseToX = -1;
 int App::moveMouseToY = -1;
 
 Widget* App::helpMenu = nullptr;
-int App::currentMenu = -1;
 
 bool App::recording_macro = false;
 bool App::replaying_macro = false;
@@ -104,7 +103,8 @@ Widget* App::commandPalette = nullptr;
 Widget* App::filesButton = nullptr;
 Widget* App::filesList = nullptr;
 Widget* App::commandBox = nullptr;
-Widget* App::menu = nullptr;
+ContextMenu* App::contextMenu = nullptr;
+Widget* App::contextMenuCreator = nullptr;
 Widget* App::toastBox = nullptr;
 Widget* App::scrollNotifyBox = nullptr;
 
@@ -457,6 +457,7 @@ bool App::Init() {
 	tb = new TitleBar(rootelement);
 	tb->exempt_from_parent_for_cursor = true;
 	toastBox = new Toast(nullptr);
+	contextMenu = new ContextMenu(nullptr);
 	
 #ifdef _WIN32
 	// Now grab the HWND and force a resize border
@@ -1377,6 +1378,10 @@ int App::DoFullRenderWithoutInput() {
 	if (rootelement) {
 		rootelement->position(text_padding, tb->t_h, WINDOW_WIDTH-text_padding*2, WINDOW_HEIGHT-tb->t_h-text_padding);
 		toastBox->position(0, tb->t_h, WINDOW_WIDTH, WINDOW_HEIGHT-tb->t_h);
+		// Refresh the unified context menu's layout each frame (after the window may have resized).
+		if (contextMenu && contextMenu->is_visible_2) {
+			contextMenu->position(0, 0, 0, 0);
+		}
 	}
 	
 	if (expectedCursorType != currentCursorType) {
@@ -1450,6 +1455,10 @@ int App::DoFullRenderWithoutInput() {
 		runWithSKIZ(toastBox->t_x, toastBox->t_y, toastBox->t_w, toastBox->t_h, []() {
 			toastBox->render();
 		});
+		// The unified context menu renders on top of everything else.
+		if (contextMenu && contextMenu->is_visible_2) {
+			contextMenu->render();
+		}
 		
 		if (rendering_add_rect || rendering_rem_rect) {
 			Color* color = rendering_add_rect ? theme.add_panel : theme.remove_panel;
@@ -1541,6 +1550,19 @@ void App::deleteWidget(Widget* w) {
 	}
 	
 	std::sort(toDelete.begin(), toDelete.end(), std::greater<int>());
+	
+	if (contextMenuCreator != nullptr) {
+		for (int i : toDelete) {
+			if (all_widgets[i] == contextMenuCreator) {
+				if (contextMenu) {
+					contextMenu->is_visible_2 = false;
+				}
+				contextMenuCreator = nullptr;
+				rerender = true;
+				break;
+			}
+		}
+	}
 	
 	for (int i : toDelete) {
 		if (all_widgets[i]->parent != nullptr) {
@@ -1720,9 +1742,9 @@ void App::mouse_button_callback(GLFWwindow* window, int button, int action, int 
 		if (on_mouse_button_event(button, action, mods)) { return; }
 	}
 	
-	if (menu->parent != nullptr) {
-		if (menu->cursor_in_this) {
-			menu->on_mouse_button_event(button, action, mods);
+	if (contextMenu && contextMenu->is_visible_2) {
+		if (contextMenu->cursor_in_this) {
+			contextMenu->on_mouse_button_event(button, action, mods);
 			return;
 		}else if (action == GLFW_PRESS && mouseY > tb->t_h){
 			closeMenu(); // don't take the action - let it through, and close the menu
@@ -3846,16 +3868,67 @@ void App::displayText(MST::MonoString text) {
 }
 
 void App::closeMenu() {
-	App::RemoveWidgetFromParent(menu);
+	if (contextMenu) {
+		contextMenu->is_visible_2 = false;
+	}
+	contextMenuCreator = nullptr;
 	rerender = true;
 }
 
-void App::openMenu(int x_offset) {
-	if (auto ctxMenu = dynamic_cast<ContextMenu*>(menu)) {
-		ctxMenu->x_loc = x_offset + 2;
-		ctxMenu->y_loc = rootelement->t_y + 2;
+bool App::widgetExists(Widget* w) {
+	if (!w) {
+		return false;
 	}
-	
-	MoveWidget(menu, rootelement);
+	for (auto x : all_widgets) {
+		if (x == w) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool App::contextMenuIsOpenFor(Widget* creator) {
+	return contextMenu != nullptr && contextMenu->is_visible_2 && contextMenuCreator == creator;
+}
+
+void App::showContextMenu(Widget* creator, int x, int y, const std::function<void(ContextMenu*)>& builder) {
+	if (!contextMenu) {
+		return;
+	}
+
+	contextMenu->clearMenu();
+	contextMenuCreator = creator;
+
+	builder(contextMenu);
+
+	if (contextMenu->itemCount() == 0) {
+		// builder added nothing - bail out
+		contextMenuCreator = nullptr;
+		return;
+	}
+
+	contextMenu->recalcButtonTexts();
+	contextMenu->is_visible_2 = true;
+	contextMenu->x_loc = x;
+	contextMenu->y_loc = y;
+	contextMenu->position(0, 0, 0, 0);
+
+	// Keep the menu on screen (and below the titlebar), flipping it up/left if it doesn't fit.
+	const int margin = 2;
+	const int minY = rootelement ? rootelement->t_y + 2 : margin;
+	if (contextMenu->t_x + contextMenu->t_w > WINDOW_WIDTH - margin) {
+		contextMenu->x_loc = WINDOW_WIDTH - margin - contextMenu->t_w;
+	}
+	if (contextMenu->t_y + contextMenu->t_h > WINDOW_HEIGHT - margin) {
+		contextMenu->y_loc = WINDOW_HEIGHT - margin - contextMenu->t_h;
+	}
+	if (contextMenu->x_loc < margin) {
+		contextMenu->x_loc = margin;
+	}
+	if (contextMenu->y_loc < minY) {
+		contextMenu->y_loc = minY;
+	}
+	contextMenu->position(0, 0, 0, 0);
+
 	rerender = true;
 }

@@ -14,7 +14,7 @@ MathWindow::MathWindow(Widget *parent) : Widget(parent) {
 	});
 	mathInput->scrollbar_horizontal = true;
 	mathInput->scrollbar_vertical = true;
-	mathInput->contextmenu->is_visible_3 = true;
+	mathInput->context_menu_enabled = true;
 	
 	mathInput->ontextchange = [&](Widget* w){
 		results.clear();

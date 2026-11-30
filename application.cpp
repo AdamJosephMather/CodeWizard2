@@ -1742,7 +1742,7 @@ void App::mouse_button_callback(GLFWwindow* window, int button, int action, int 
 		if (on_mouse_button_event(button, action, mods)) { return; }
 	}
 	
-	if (contextMenu && contextMenu->is_visible_2) {
+	if (contextMenu && contextMenu->is_visible_2 && !rendering_add_rect && !rendering_rem_rect) { // context menu doesn't happen with the colored things on
 		if (contextMenu->cursor_in_this) {
 			contextMenu->on_mouse_button_event(button, action, mods);
 			return;

@@ -18,13 +18,15 @@ inline Samples sample(const std::string& expression, double xmin, double xmax,
 	Samples samples;
 	const double xrange = xmax - xmin, yrange = ymax - ymin;
 	if (!(xrange > 0) || !(yrange > 0) || !std::isfinite(xrange) || !std::isfinite(yrange)) return samples;
-	MathParser parser;
-	auto state = parser.setup();
+	auto state = MathParser::setup();
 	// Expressions cannot assign state that leaks into the next sample.
 	if (expression.find('=') != std::string::npos) return samples;
+	// Parse once; the same expression tree is evaluated for every sample.
+	auto expr = MathParser::parse(expression);
+	if (!expr) return samples;
 	auto evaluate = [&](double x) {
-		state.vars["x"] = x;
-		auto result = parser.RunLine(expression, state);
+		state.set("x", x);
+		auto result = MathParser::run(expr, state);
 		if (!result.worked || !std::isfinite(result.value)) return std::numeric_limits<double>::quiet_NaN();
 		samples.hasRealValues = true;
 		return result.value;

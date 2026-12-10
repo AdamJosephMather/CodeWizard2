@@ -20,13 +20,12 @@ MathWindow::MathWindow(Widget *parent) : Widget(parent) {
 		results.clear();
 		results.reserve(mathInput->lines.size());
 		
-		MathParser parser;
-		auto dict = parser.setup();
+		auto dict = MathParser::setup();
 		
 		for (auto& line : mathInput->lines) {
 			std::string str = MST::toString(line.line_text);
 			
-			auto res = parser.RunLine(str, dict);
+			auto res = MathParser::evaluate(str, dict);
 			
 			if (res.worked) {
 				double result = res.value;

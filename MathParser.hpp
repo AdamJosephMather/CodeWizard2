@@ -1,894 +1,578 @@
+#ifndef MATHPARSER_HPP
+#define MATHPARSER_HPP
+
+// ============================================================================
+// MathParser
+//
+// A small expression parser + evaluator, split into three parts so that the
+// same parsed expression can be evaluated many times without re-parsing:
+//
+//   1. MathParser::State    - variables, functions and constants.
+//   2. MathParser::parse()  - turns a string into an Expr tree (compile step).
+//   3. MathParser::run()    - evaluates an Expr tree against a State.
+//
+// Example:
+//
+//   MathParser::State state = MathParser::setup();
+//   std::shared_ptr<MathParser::Expr> expr = MathParser::parse("x^2 + sin(x)");
+//
+//   for (double x = -10; x <= 10; x += 0.1) {   // graphing-style loop
+//       state.set("x", x);
+//       double y = MathParser::run(expr, state);
+//   }
+// ============================================================================
+
 #include <unordered_map>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
+#include <cmath>
 #include <iostream>
-#include <functional>
 
-class MathParser {	
-private:
-	struct StateDict {
-		std::unordered_map<std::string, double> vars;
-		std::unordered_map<std::string, std::function<double(double)>> functions;
-		std::string last_line = "_";
-	};
-	
-	struct ReturnedInfo {
-		bool worked;
-		double value;
+class MathParser {
+public:
+	// ----------------------------------------------------------------------------
+	// Result of an evaluation
+	// ----------------------------------------------------------------------------
+	struct Result {
+		bool worked = false;
+		double value = 0.0;
 		std::string error_msg;
 	};
-	
-	enum TokenType {
-		Number,
-		Alphanum,
-		Open,
-		Close,
-		Equal,
-		UnknownToken,
-		Whitespace,
-		Ignore,
-		Operation,
-		Result
+
+	// ----------------------------------------------------------------------------
+	// State: everything a run can see and (via assignments) change.
+	// ----------------------------------------------------------------------------
+	class State {
+	public:
+		// Variables / constants.
+		void set(const std::string& name, double value) { vars_[name] = value; }
+		bool getVar(const std::string& name, double& out) const {
+			auto it = vars_.find(name);
+			if (it == vars_.end()) return false;
+			out = it->second;
+			return true;
+		}
+
+		// Custom single-argument functions (in addition to the built-ins).
+		void setFunction(const std::string& name, std::function<double(double)> fn) {
+			functions_[name] = fn;
+		}
+		bool getFunction(const std::string& name, std::function<double(double)>& out) const {
+			auto it = functions_.find(name);
+			if (it == functions_.end()) return false;
+			out = it->second;
+			return true;
+		}
+
+	private:
+		std::unordered_map<std::string, double> vars_;
+		std::unordered_map<std::string, std::function<double(double)>> functions_;
+
+		template <typename T>
+		friend class Expr;
 	};
-	
-	struct ParsingToken {
-		TokenType type;
-		std::string text;
-		bool complete;
+
+	// ----------------------------------------------------------------------------
+	// Expression AST
+	// ----------------------------------------------------------------------------
+	// Every node knows how to evaluate itself against a State. Variables and
+	// functions are looked up in the State at *run* time, so a parsed expression
+	// can be re-run after changing the state, and stays valid if new variables
+	// or functions are added later.
+	//
+	// Assignments ("y = 3", including nested ones like "a = cos(b = 12)") are
+	// buffered into ctx.pending during evaluation and only copied into the
+	// State once the whole expression succeeded, so a failed run never leaves
+	// half-updated variables behind.
+	struct EvalContext {
+		const State* state = nullptr;
+		std::unordered_map<std::string, double> pending;
+		std::string error;
+
+		bool fail(const std::string& msg) {
+			if (error.empty()) error = msg;
+			return false;
+		}
 	};
-	
-	struct Token {
-		TokenType type;
+
+	class Expr {
+	public:
+		virtual ~Expr() {}
+		virtual double evaluate(EvalContext& ctx) const = 0;
+	};
+
+private:
+	// ---- Numeric leaf ----
+	struct NumberExpr : Expr {
 		double value;
-		std::string text;
+		NumberExpr(double v) : value(v) {}
+		double evaluate(EvalContext&) const override { return value; }
 	};
-	
-	
-	void _addConstants(StateDict& dict) {
-		const double PI_VAR  = 3.14159265358979323;
-		const double E_VAR   = 2.71828182845904523;
-		
-		// ---- Mathematical constants ----
-		dict.vars["pi"]      = PI_VAR;
-		dict.vars["e"]       = E_VAR;
-		dict.vars["phi"]     = 1.6180339887498948482045868343656381177203091798057628621354486227;
-		dict.vars["tau"]     = 2.0 * PI_VAR;
-		dict.vars["sqrt2"]   = std::sqrt(2);
-		dict.vars["sqrt1_2"] = std::sqrt(1/2);
-		dict.vars["ln2"]     = std::log(2);
-		dict.vars["ln10"]    = std::log(10);
-		dict.vars["euler_gamma"] = 0.5772156649015328606065120900824024310421593359399235988057672348;
-	
-		// ---- Physics constants (SI units) ----
-		dict.vars["c"]        = 299792458.0;             // speed of light in vacuum, m/s (exact)
-		dict.vars["G"]        = 6.67430e-11;              // gravitational constant, m^3 kg^-1 s^-2
-		dict.vars["g"]        = 9.80665;                  // standard gravity, m/s^2 (exact, defined)
-		dict.vars["h"]        = 6.62607015e-34;           // Planck constant, J*s (exact)
-		dict.vars["hbar"]     = 1.054571817e-34;          // reduced Planck constant, J*s
-		dict.vars["e_charge"] = 1.602176634e-19;          // elementary charge, C (exact)
-		dict.vars["k_B"]      = 1.380649e-23;             // Boltzmann constant, J/K (exact)
-		dict.vars["N_A"]      = 6.02214076e23;            // Avogadro constant, mol^-1 (exact)
-		dict.vars["R"]        = 8.31446261815324;         // molar gas constant, J/(mol*K)
-		dict.vars["sigma_SB"] = 5.670374419e-8;           // Stefan-Boltzmann constant, W/(m^2*K^4)
-		dict.vars["epsilon0"] = 8.8541878128e-12;         // vacuum permittivity, F/m
-		dict.vars["mu0"]      = 1.25663706212e-6;         // vacuum permeability, N/A^2
-		dict.vars["m_e"]      = 9.1093837015e-31;         // electron mass, kg
-		dict.vars["m_p"]      = 1.67262192369e-27;        // proton mass, kg
-		dict.vars["m_n"]      = 1.67492749804e-27;        // neutron mass, kg
-		dict.vars["u"]        = 1.66053906660e-27;        // atomic mass unit, kg
-		dict.vars["atm"]      = 101325.0;                 // standard atmosphere, Pa (exact)
-		dict.vars["au"]       = 1.495978707e11;            // astronomical unit, m
-		dict.vars["ly"]       = 9.4607304725808e15;        // light year, m
-		dict.vars["parsec"]   = 3.0856775814913673e16;     // parsec, m
-	
-		// ---- Trig ----
-		dict.functions["cos"] = [](double a){ return std::cos(a); };
-		dict.functions["sin"] = [](double a){ return std::sin(a); };
-		dict.functions["tan"] = [](double a){ return std::tan(a); };
-	
-		dict.functions["acos"] = [](double a){ return std::acos(a); };
-		dict.functions["asin"] = [](double a){ return std::asin(a); };
-		dict.functions["atan"] = [](double a){ return std::atan(a); };
-	
-		dict.functions["cosh"] = [](double a){ return std::cosh(a); };
-		dict.functions["sinh"] = [](double a){ return std::sinh(a); };
-		dict.functions["tanh"] = [](double a){ return std::tanh(a); };
-	
-		dict.functions["acosh"] = [](double a){ return std::acosh(a); };
-		dict.functions["asinh"] = [](double a){ return std::asinh(a); };
-		dict.functions["atanh"] = [](double a){ return std::atanh(a); };
-	
-		dict.functions["sec"] = [](double a){ return 1.0/std::cos(a); };
-		dict.functions["csc"] = [](double a){ return 1.0/std::sin(a); };
-		dict.functions["cot"] = [](double a){ return 1.0/std::tan(a); };
-	
-		dict.functions["asec"] = [](double a){ return std::acos(1.0/a); };
-		dict.functions["acsc"] = [](double a){ return std::asin(1.0/a); };
-		dict.functions["acot"] = [](double a){ return std::atan(1.0/a); };
-	
-		dict.functions["sech"] = [](double a){ return 1.0/std::cosh(a); };
-		dict.functions["csch"] = [](double a){ return 1.0/std::sinh(a); };
-		dict.functions["coth"] = [](double a){ return 1.0/std::tanh(a); };
-	
-		dict.functions["asech"] = [](double a){ return std::acosh(1.0/a); };
-		dict.functions["acsch"] = [](double a){ return std::asinh(1.0/a); };
-		dict.functions["acoth"] = [](double a){ return std::atanh(1.0/a); };   // fixed: was overwriting "atanh"
-		
-		// ---- Exponential / logarithmic ----
-		dict.functions["exp"]   = [](double a){ return std::exp(a); };
-		dict.functions["exp2"]  = [](double a){ return std::exp2(a); };
-		dict.functions["expm1"] = [](double a){ return std::expm1(a); };
-		dict.functions["ln"]    = [](double a){ return std::log(a); };
-		dict.functions["log"]   = [](double a){ return std::log(a); };
-		dict.functions["log10"] = [](double a){ return std::log10(a); };
-		dict.functions["log2"]  = [](double a){ return std::log2(a); };
-		dict.functions["log1p"] = [](double a){ return std::log1p(a); };
-	
-		// ---- Powers / roots ----
-		dict.functions["sqrt"]  = [](double a){ return std::sqrt(a); };
-		dict.functions["cbrt"]  = [](double a){ return std::cbrt(a); };
-		
-		// ---- Rounding / sign ----
-		dict.functions["abs"]   = [](double a){ return std::fabs(a); };
-		dict.functions["floor"] = [](double a){ return std::floor(a); };
-		dict.functions["ceil"]  = [](double a){ return std::ceil(a); };
-		dict.functions["round"] = [](double a){ return std::round(a); };
-		dict.functions["trunc"] = [](double a){ return std::trunc(a); };
-		dict.functions["sign"]  = [](double a){ return (a > 0) - (a < 0); };
-	
-		// ---- Angle conversion ----
-		dict.functions["deg"] = [PI_VAR](double a){ return a * 180.0 / PI_VAR; }; // radians -> degrees
-		dict.functions["rad"] = [PI_VAR](double a){ return a * PI_VAR / 180.0; }; // degrees -> radians
-	
-		// ---- Special functions ----
-		dict.functions["gamma"]  = [](double a){ return std::tgamma(a); };
-		dict.functions["lgamma"] = [](double a){ return std::lgamma(a); };
-		dict.functions["erf"]    = [](double a){ return std::erf(a); };
-		dict.functions["erfc"]   = [](double a){ return std::erfc(a); };
-	}
-	
-	void _printTokens(std::vector<Token> tokens) {
-		for (auto T : tokens) {
-			std::cout << "|" << T.text;
-		}
-		std::cout << "|\n";
-	}
-	
-	bool _parseTree(std::vector<Token> tokens, double& result, StateDict& dict) {
-		std::vector<Token> sublevel = {};
-		std::vector<Token> thislevel;
-		int curopen = 0;
-		
-		// We're going to branch at every brackets, creating a tree defined by brackets
-		for (auto T : tokens) {
-			if (T.type == Open) {
-				if (curopen > 0) {
-					sublevel.push_back(T);
-				}
-				curopen += 1;
-				
-			}else if (T.type == Close) {
-				curopen -= 1;
-				
-				if (curopen > 0) {
-					sublevel.push_back(T);
-				}
-				
-				if (curopen == 0) {
-					double insert;
-					if (!_parseTree(sublevel, insert, dict)) {
-						return false;
-					}
-					sublevel.clear();
-					thislevel.push_back({ // insert a new value (almost a number, but called a result so that functions know it is valid as a func call)
-						Result,
-						insert,
-						std::to_string(insert)
-					});
-				}
-			}else if (curopen == 0) {
-				thislevel.push_back(T);
-			}else if (curopen != 0) {
-				sublevel.push_back(T);
+
+	// ---- Variable lookup ----
+	struct VarExpr : Expr {
+		std::string name;
+		VarExpr(std::string n) : name(std::move(n)) {}
+		double evaluate(EvalContext& ctx) const override {
+			auto pending = ctx.pending.find(name);
+			if (pending != ctx.pending.end()) return pending->second;
+
+			double v;
+			if (!ctx.state->getVar(name, v)) {
+				ctx.fail("unknown variable: '" + name + "'");
+				return 0.0;
 			}
-			
-			if (T.type == UnknownToken) {
-				return false; // don't know this token
-			}
+			return v;
 		}
-		
-		if (curopen != 0 || thislevel.empty()) {
-			return false;
+	};
+
+	// ---- Prefix op: unary +/- ----
+	struct UnaryExpr : Expr {
+		char op; // '+' or '-'
+		std::shared_ptr<Expr> operand;
+		UnaryExpr(char o, std::shared_ptr<Expr> e) : op(o), operand(std::move(e)) {}
+		double evaluate(EvalContext& ctx) const override {
+			double v = operand->evaluate(ctx);
+			return op == '-' ? -v : v;
 		}
-		
-		// -------------------------------------------------------------------------------------------
-		// WhiteSpace
-		// -------------------------------------------------------------------------------------------
-		
-		std::vector<std::string> settingvars = {};
-		
-		std::vector<Token> stripped;
-		for (int i = 0; i < thislevel.size(); i++) {
-			Token center = thislevel.at(i);
-			if (center.type == Equal) {
-				if (stripped.size() == 1 && stripped.at(0).type == Alphanum) {
-					settingvars.push_back(stripped.at(0).text);
-					stripped.clear();
-					continue;
-				}else{
-					return false;
-				}
-			}else if (center.type != Whitespace) {
-				stripped.push_back(center);
-				continue;
-			}
-			
-			Token left = {Ignore};
-			Token right = {Ignore};
-			
-			if (i != 0) {
-				left = thislevel.at(i-1);
-			}
-			if (i < thislevel.size()-1) {
-				right = thislevel.at(i+1);
-			}
-			
-			if (
-				(left.type == Alphanum && (
-					right.type == Alphanum || // abc abc
-					right.type == Open ||     // abc (
-					right.type == Number      // abc 123
-				)) || (right.type == Alphanum && (
-					left.type == Close ||     // ) abc
-					left.type == Alphanum ||  // abc abc
-					left.type == Number       // 123 abc
-				)) || (left.type == Number && (
-					right.type == Number  ||   // 123 123
-					right.type == Open    ||   // 123 (
-					right.type == Alphanum     // 123 abc
-				)) || (right.type == Number && (
-					left.type == Number  ||    // 123 123
-					left.type == Close    ||   // ) 123
-					left.type == Alphanum      // abc 123
-				))) {
-					return false;
-			} // otherwise, simply don't add the whitespace back in
+	};
+
+	// ---- Postfix op: factorial ----
+	struct FactorialExpr : Expr {
+		std::shared_ptr<Expr> operand;
+		FactorialExpr(std::shared_ptr<Expr> e) : operand(std::move(e)) {}
+		double evaluate(EvalContext& ctx) const override {
+			double v = operand->evaluate(ctx);
+			return std::tgamma(v + 1.0);
 		}
-		
-		if (stripped.empty()) {
-			return false;
-		}
-		
-		// -------------------------------------------------------------------------------------------
-		// Functions
-		// -------------------------------------------------------------------------------------------
-		
-		// Brackets Functions Factorial Exponents Division/Multiplication/Modulus Addition/Subtraction
-		
-		std::vector<Token> after_functions;
-		bool skipdat = false;
-		
-		for (int i = 0; i < stripped.size()-1; i++) {
-			if (skipdat) {
-				skipdat = false;
-				continue;
-			}
-			
-			if (stripped.at(i).type == Alphanum && stripped.at(i+1).type == Result) {
-				// this constitutes a function call somtext(somebrackettedvalue)
-				std::string funName = stripped.at(i).text;
-				auto it = dict.functions.find(funName);
-				
-				if (it != dict.functions.end()) {
-					double res = it->second(stripped.at(i+1).value);
-					after_functions.push_back({
-						Number,
-						res,
-						std::to_string(res)
-					});
-				}else{
-					return false; // couldn't find function with name funName
-				}
-				
-				skipdat = true;
-			}else {
-				after_functions.push_back(stripped.at(i));
-			}
-		}
-		
-		if (!skipdat){
-			after_functions.push_back(stripped.back());
-		}
-		
-		// -------------------------------------------------------------------------------------------
-		// Variables
-		// -------------------------------------------------------------------------------------------
-		
-		for (int i = 0; i < after_functions.size(); i++) {
-			Token t = after_functions.at(i);
-			if (t.type == Alphanum) {
-				auto it = dict.vars.find(t.text);
-				if (it == dict.vars.end()) {
-					return false; // couldn't find variable
-				}else{
-					after_functions[i].type = Number;
-					after_functions[i].value = it->second;
-					after_functions[i].text = std::to_string(it->second);
-				}
-			}
-		}
-				
-		// -------------------------------------------------------------------------------------------
-		// Factorial
-		// -------------------------------------------------------------------------------------------
-		
-		std::vector<Token> after_factorial;
-		skipdat = false;
-		
-		for (int i = 0; i < after_functions.size()-1; i++) {
-			if (skipdat) {
-				skipdat = false;
-				continue;
-			}
-			
-			Token t1 = after_functions.at(i);
-			Token t2 = after_functions.at(i+1);
-			
-			if ((t1.type == Result || t1.type == Number) && t2.type == Operation && t2.text == "!") {
-				double val = std::tgamma(t1.value+1);
-				after_factorial.push_back({
-					Number,
-					val,
-					std::to_string(val),
-				});
-				
-				skipdat = true;
-			}else {
-				after_factorial.push_back(t1);
-			}
-		}
-		
-		if (!skipdat) {
-			after_factorial.push_back(after_functions.back());
-		}
-		
-		// -------------------------------------------------------------------------------------------
-		// Exponents
-		// -------------------------------------------------------------------------------------------
-		
-		bool worked = true;
-		
-		std::vector<Token> after_exponent = _findAndDo(after_factorial,
-			{
-				'^'
-			}, {
-				[](double a, double b, bool& worked){
-					worked = true;
-					return std::pow(a, b);
-				}
-			}, worked, false);
-		
-		if (!worked) {
-			return false;
-		}
-		
-		// -------------------------------------------------------------------------------------------
-		// Divide/Multiply/Modulo
-		// -------------------------------------------------------------------------------------------
-		
-		std::vector<Token> after_dmm = _findAndDo(after_exponent,
-			{
-				'/',
-				'*',
-				'%',
-			}, {
-				[](double a, double b, bool& worked){
-					if (b == 0) {
-						worked = false;
-						return 0.0;
-					}
-					worked = true;
-					return a/b;
-				},
-				[](double a, double b, bool& worked){
-					worked = true;
-					return a*b;
-				},
-				[](double a, double b, bool& worked){
-					if (b == 0) {
-						worked = false;
-						return 0.0;
-					}
-					worked = true;
+	};
+
+	// ---- Binary op ----
+	struct BinaryExpr : Expr {
+		char op; // '+', '-', '*', '/', '%', '^'
+		std::shared_ptr<Expr> left, right;
+		BinaryExpr(char o, std::shared_ptr<Expr> l, std::shared_ptr<Expr> r)
+			: op(o), left(std::move(l)), right(std::move(r)) {}
+		double evaluate(EvalContext& ctx) const override {
+			double a = left->evaluate(ctx);
+			double b = right->evaluate(ctx);
+
+			switch (op) {
+				case '+': return a + b;
+				case '-': return a - b;
+				case '*': return a * b;
+				case '/':
+					if (b == 0) { ctx.fail("division by zero"); return 0.0; }
+					return a / b;
+				case '%':
+					if (b == 0) { ctx.fail("modulo by zero"); return 0.0; }
 					return std::fmod(a, b);
-				}
-			}, worked, true);
-		
-		if (!worked) {
-			return false;
-		}
-		
-		after_dmm.insert(after_dmm.begin(), { // we do this so that "-12" becomes "0+-12" and other "12" becomes "0+12"
-			Operation,
-			0,
-			"+"
-		});
-		
-		after_dmm.insert(after_dmm.begin(), {
-			Number,
-			0,
-			"0"
-		});
-		
-		std::vector<Token> after_as = _findAndDo(after_dmm,
-			{
-				'+',
-				'-',
-			}, {
-				[](double a, double b, bool& worked){
-					worked = true;
-					return a+b;
-				},
-				[](double a, double b, bool& worked){
-					worked = true;
-					return a-b;
-				}
-			}, worked, true);
-		
-		if (!worked) {
-			return false;
-		}
-		
-		if (after_as.size() != 1 || (after_as.back().type != Number && after_as.back().type != Result)) {
-			return false;
-		}
-		
-		result = after_as.back().value;
-		
-		for (auto v : settingvars) {
-			dict.vars[v] = result;
-		}
-		
-		return true;
-	}
-	
-	int _runOpRight(
-		std::vector<Token>& already_done,
-		std::vector<Token>& initial,
-		int left_index,
-		Token& replacing_last,
-		int& right_consumed,
-		std::function<double(double, double, bool&)> operation
-	) {
-		if (already_done.empty()) {
-			return -1;
-		}
-	
-		// Parse the RIGHT operand from already_done.
-		double right = 1;
-		right_consumed = 0;
-		bool got_right = false;
-	
-		for (int i = 0; i < already_done.size(); i++) {
-			auto& t = already_done.at(i);
-	
-			if (t.type == Operation && t.text == "-") {
-				right *= -1;
-				right_consumed++;
+				case '^': return std::pow(a, b);
 			}
-			else if (t.type == Operation && t.text == "+") {
-				right_consumed++;
+			ctx.fail("unknown operator");
+			return 0.0;
+		}
+	};
+
+	// ---- Function call: name(arg) ----
+	struct CallExpr : Expr {
+		std::string name;
+		std::shared_ptr<Expr> arg;
+		CallExpr(std::string n, std::shared_ptr<Expr> a) : name(std::move(n)), arg(std::move(a)) {}
+		double evaluate(EvalContext& ctx) const override {
+			double v = arg->evaluate(ctx);
+
+			std::function<double(double)> fn;
+			if (!ctx.state->getFunction(name, fn)) {
+				ctx.fail("unknown function: '" + name + "'");
+				return 0.0;
 			}
-			else if (t.type == Number || t.type == Result) {
-				right *= t.value;
-				right_consumed++;
-				got_right = true;
-				break;
+			return fn(v);
+		}
+	};
+
+	// ---- Assignment: target = value (usable as a sub-expression) ----
+	struct AssignExpr : Expr {
+		std::string name;
+		std::shared_ptr<Expr> value;
+		AssignExpr(std::string n, std::shared_ptr<Expr> v) : name(std::move(n)), value(std::move(v)) {}
+		double evaluate(EvalContext& ctx) const override {
+			double v = value->evaluate(ctx);
+			ctx.pending[name] = v; // committed only if the whole run succeeds
+			return v;
+		}
+	};
+
+	// ----------------------------------------------------------------------------
+	// Parser: string -> Expr tree. Grammar (lowest to highest precedence):
+	//
+	//   assignment : identifier '=' assignment
+	//                | conditional
+	//   conditional: sum
+	//   sum        : product (('+' | '-') product)*
+	//   product    : unary (('*' | '/' | '%') unary)*
+	//   unary      : ('+' | '-') unary | power
+	//   power      : postfix ('^' unary)?      (right-associative)
+	//   postfix    : primary ('!')*
+	//   primary    : number | identifier | function '(' assignment ')'
+	//                | '(' assignment ')' | identifier '=' assignment
+	// ----------------------------------------------------------------------------
+	struct Parser {
+		const std::string& text;
+		size_t pos = 0;
+
+		explicit Parser(const std::string& t) : text(t) {}
+
+		void skipSpace() {
+			while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) pos++;
+		}
+
+		bool atEnd() {
+			skipSpace();
+			return pos >= text.size();
+		}
+
+		bool peek(char c) {
+			skipSpace();
+			return pos < text.size() && text[pos] == c;
+		}
+
+		bool consume(char c) {
+			if (!peek(c)) return false;
+			pos++;
+			return true;
+		}
+
+		bool isAlphanumStart(char c) {
+			return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+		}
+
+		bool isAlphanum(char c) {
+			return isAlphanumStart(c) || (c >= '0' && c <= '9');
+		}
+
+		std::shared_ptr<Expr> parseAssignment() {
+			// target = ... (only when a plain identifier is followed by '=')
+			if (peekAlphanumRunIsAssignmentTarget()) {
+				std::string name = readIdentifier();
+				consume('='); // guaranteed to be there by the lookahead
+				auto value = parseAssignment();
+				if (!value) return nullptr;
+				return std::make_shared<AssignExpr>(name, value);
 			}
-			else {
-				break;
+			return parseSum();
+		}
+
+		// Look ahead: is the identifier at pos followed (possibly after spaces) by '='?
+		bool peekAlphanumRunIsAssignmentTarget() {
+			size_t save = pos;
+			skipSpace();
+			if (pos >= text.size() || !isAlphanumStart(text[pos])) { pos = save; return false; }
+
+			size_t scan = pos;
+			while (scan < text.size() && isAlphanum(text[scan])) scan++;
+
+			size_t after = scan;
+			while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) after++;
+
+			bool isTarget = after < text.size() && text[after] == '=';
+			pos = save;
+			return isTarget;
+		}
+
+		std::string readIdentifier() {
+			skipSpace();
+			size_t start = pos;
+			while (pos < text.size() && isAlphanum(text[pos])) pos++;
+			return text.substr(start, pos - start);
+		}
+
+		bool readNumber(double& out) {
+			skipSpace();
+			size_t start = pos;
+			bool digit = false;
+			while (pos < text.size() && ((text[pos] >= '0' && text[pos] <= '9') || text[pos] == '.')) {
+				if (text[pos] != '.') digit = true;
+				pos++;
 			}
-		}
-	
-		if (!got_right) {
-			return -1;
-		}
-	
-		// Parse the LEFT operand from initial.
-		int skip = -1;
-		double left = 1;
-	
-		for (int i = left_index; i >= 0; i--) {
-			auto& t = initial.at(i);
-	
-			if (t.type == Number || t.type == Result) {
-				left *= t.value;
-				skip = left_index - i + 1;
-				break;
-			}
-			else {
-				break;
-			}
-		}
-	
-		if (skip == -1) {
-			return -1;
-		}
-	
-		bool worked = false;
-		double finalval = operation(left, right, worked);
-	
-		if (!worked) {
-			return -1;
-		}
-	
-		replacing_last.type = Number;
-		replacing_last.value = finalval;
-		replacing_last.text = std::to_string(finalval);
-	
-		return skip;
-	}
-	
-	int _runOpLeft(std::vector<Token>& already_done, std::vector<Token>& initial, int right_index, Token& replacing_last, std::function<double(double, double, bool&)> operation) {
-		if (already_done.empty() || (already_done.back().type != Number && already_done.back().type != Result)) {
-			return -1; // missing number to do operations with.
-		}
-		
-		double left = already_done.back().value;
-		
-		int skip = -1;
-		
-		double right = 1;
-		
-		for (int i = right_index; i < initial.size(); i++) {
-			auto t = initial.at(i);
-			if (t.type == Operation && t.text == "-") {
-				right *= -1;
-			}else if (t.type == Operation && t.text == "+") {
-				// nothing
-			}else if (t.type == Number || t.type == Result) {
-				right *= t.value;
-				skip = i-right_index+1;
-				break;
-			}else{
-				break; // only numbers, +, - allowed here
-			}
-		}
-		
-		if (skip == -1) {
-			return skip;
-		}
-		
-		bool worked = false;
-		double finalval = operation(left, right, worked);
-		
-		if (!worked) {
-			return -1;
-		}
-		
-		replacing_last.type = Number;
-		replacing_last.value = finalval;
-		replacing_last.text = std::to_string(finalval);
-		
-		return skip;
-	}
-	
-	std::vector<Token> _findAndDo(
-		std::vector<Token>& tokens,
-		std::vector<char> operations,
-		std::vector<std::function<double(double, double, bool&)>> lambdas,
-		bool& worked,
-		bool lefttoright
-	) {
-		std::vector<Token> complete;
-		
-		// LEFT TO RIGHT
-		
-		if (lefttoright) {
-			for (int i = 0; i < tokens.size(); i++) {
-				auto t = tokens.at(i);
-				
-				if (t.type == Operation) {
-					bool found = false;
-					
-					for (int j = 0; j < operations.size(); j++) {
-						char o = operations.at(j);
-						
-						if (std::string() + o == t.text) {
-							Token replace_last;
-							
-							int skip = _runOpLeft(
-								complete,
-								tokens,
-								i + 1,
-								replace_last,
-								lambdas.at(j)
-							);
-							
-							if (skip < 0) {
-								worked = false;
-								return complete;
-							}
-							
-							complete.pop_back();
-							complete.push_back(replace_last);
-							
-							i += skip;
-							found = true;
-							break;
-						}
-					}
-					
-					if (!found) {
-						complete.push_back(t);
-					}
-				}
-				else {
-					complete.push_back(t);
-				}
-			}
-			
-			return complete;
-		}
-		
-		// RIGHT TO LEFT
-		
-		for (int i = (int)tokens.size() - 1; i >= 0; i--) {
-			auto t = tokens.at(i);
-			
-			if (t.type == Operation) {
-				bool found = false;
-				
-				for (int j = 0; j < operations.size(); j++) {
-					char o = operations.at(j);
-					
-					if (std::string() + o == t.text) {
-						Token replace_last;
-						int right_consumed = 0;
-						
-						int skip = _runOpRight(
-							complete,
-							tokens,
-							i - 1,
-							replace_last,
-							right_consumed,
-							lambdas.at(j)
-						);
-						
-						if (skip < 0) {
-							worked = false;
-							std::reverse(complete.begin(), complete.end());
-							return complete;
-						}
-						
-						complete.erase(
-							complete.begin(),
-							complete.begin() + right_consumed
-						);
-						
-						complete.insert(complete.begin(), replace_last);
-						
-						i -= skip;
-						
-						found = true;
-						break;
-					}
-				}
-				
-				if (!found) {
-					complete.insert(complete.begin(), t);
-				}
-			}
-			else {
-				complete.insert(complete.begin(), t);
-			}
-		}
-		
-		return complete;
-	}
-	
-	ParsingToken _tokenType(char c) {
-		if ((c >= '0' && c <= '9') || c == '.') {
-			return {
-				Number,
-				std::string()+c,
-				false, // incomplete
-			};
-		}else if (c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-			return {
-				Alphanum,
-				std::string()+c,
-				false, // incomplete
-			};
-		}else if (c == '(') {
-			return {
-				Open,
-				std::string()+c,
-				true,
-			};
-		}else if (c == ')') {
-			return {
-				Close,
-				std::string()+c,
-				true,
-			};
-		}else if (c == '=') {
-			return {
-				Equal,
-				std::string()+c,
-				true,
-			};
-		}else if (c == '*' || c == '/' || c == '%' || c == '-' || c == '+' || c == '^' || c == '!') {
-			return {
-				Operation,
-				std::string()+c,
-				true,
-			};
-		}else if (c == ' ' || c == '\t') {
-			return {
-				Whitespace,
-				std::string()+c,
-				false, // incomplete
-			};
-		}else {
-			return {
-				UnknownToken,
-				std::string()+c,
-				true,
-			};
-		}
-	}
-	
-	bool _updateToken(ParsingToken& token, char c) {
-		// returns if the character was consumed
-		
-		if (token.complete) {
-			return false;
-		}
-		
-		if (token.type == Number) {
-			if ((c >= '0' && c <= '9') || c == '.') {
-				token.text += c;
-				return true;
-			}else{
-				token.complete = true;
-				return false;
-			}
-		}else if (token.type == Alphanum) {
-			if (c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-				token.text += c;
-				return true;
-			}else {
-				token.complete = true;
-				return false;
-			}
-		}else if (token.type == Whitespace) {
-			if (c == ' ' || c == '\t') {
-				token.text += c;
-				return true;
-			}else {
-				token.complete = true;
-				return false;
-			}
-		}else{
-			std::cout << "THIS SHOULD NOT BE POSSIBLE, UNEXPECTED TOKEN IN _UPDATETOKEN";
-			token.complete = true;
-			return false;
-		}
-	}
-	
-	bool _stringToDouble(const std::string& str, double& result) {
-		try {
-			size_t idx = 0;
-			result = std::stod(str, &idx); // idx stores how many characters were parsed
-	
-			// Check for trailing garbage (e.g., "123.45xyz")
-			if (idx < str.size()) {
+			if (!digit) { pos = start; return false; }
+
+			try {
+				out = std::stod(text.substr(start, pos - start));
+			} catch (const std::exception&) {
+				pos = start;
 				return false;
 			}
 			return true;
-		} 
-		catch (const std::invalid_argument& e) {
-			return false;
-		} 
-		catch (const std::out_of_range& e) {
-			return false;
 		}
-		return false;
-	}
-	
-	Token _parsingTokenToToken(ParsingToken &token) {
-		double value = 0;
-		
-		if (token.type == Number) {
-			bool worked = _stringToDouble(token.text, value);
-			
-			if (!worked) {
-				token.type = UnknownToken; // couldn't parse
+
+		std::shared_ptr<Expr> parseSum() {
+			auto left = parseProduct();
+			if (!left) return nullptr;
+
+			while (peek('+') || peek('-')) {
+				char op = text[pos++];
+				auto right = parseProduct();
+				if (!right) return nullptr;
+				left = std::make_shared<BinaryExpr>(op, left, right);
 			}
+			return left;
 		}
-		
-		return {
-			token.type,
-			value,
-			token.text
-		};
-	}
-	
-	std::vector<Token> _getTokens(std::string text) {
-		std::vector<Token> result;
-		
-		if (text.empty()) { return result; }
-		
-		// it should be possible to identify the type of token from just the starting letter.
-		// 0-9 | . -> Numerical
-		// ( / ) -> Open / Close
-		// = -> Equal
-		// * | / | etc -> Operation
-		// a-b | _ -> alphanum
-		// anything else -> unknown (return)
-		
-		ParsingToken blankToken = {
-			Ignore,
-			std::string(),
-			true,
-		};
-		
-		ParsingToken curToken = blankToken;
-		
-		for (int index = 0; index < text.length(); index++) {
-			char c = text.at(index);
-			
-			bool consumed = _updateToken(curToken, c);
-			
-			if (curToken.complete) { // if already done, then go ahead and add it
-				if (curToken.type != Ignore) {
-					result.push_back(_parsingTokenToToken(curToken));
-				}
-				if (!consumed) {
-					curToken = _tokenType(c); // we can still use this character
-				}else{
-					curToken = blankToken; // we cannot use this character, wait for the next
-				}
-				
-				continue;
+
+		std::shared_ptr<Expr> parseProduct() {
+			auto left = parseUnary();
+			if (!left) return nullptr;
+
+			while (peek('*') || peek('/') || peek('%')) {
+				char op = text[pos++];
+				auto right = parseUnary();
+				if (!right) return nullptr;
+				left = std::make_shared<BinaryExpr>(op, left, right);
 			}
+			return left;
 		}
-		
-		if (curToken.type != Ignore) {
-			result.push_back(_parsingTokenToToken(curToken));
+
+		std::shared_ptr<Expr> parseUnary() {
+			if (peek('+')) { pos++; auto e = parseUnary(); return e ? std::make_shared<UnaryExpr>('+', e) : nullptr; }
+			if (peek('-')) { pos++; auto e = parseUnary(); return e ? std::make_shared<UnaryExpr>('-', e) : nullptr; }
+			return parsePower();
 		}
-		
+
+		std::shared_ptr<Expr> parsePower() {
+			auto left = parsePostfix();
+			if (!left) return nullptr;
+
+			if (peek('^')) {
+				pos++;
+				auto right = parseUnary(); // right-associative, allows 2 ^ -3
+				if (!right) return nullptr;
+				return std::make_shared<BinaryExpr>('^', left, right);
+			}
+			return left;
+		}
+
+		std::shared_ptr<Expr> parsePostfix() {
+			auto e = parsePrimary();
+			if (!e) return nullptr;
+
+			while (peek('!')) {
+				pos++;
+				e = std::make_shared<FactorialExpr>(e);
+			}
+			return e;
+		}
+
+		std::shared_ptr<Expr> parsePrimary() {
+			skipSpace();
+
+			if (atEnd()) return nullptr;
+
+			// ( ... )
+			if (peek('(')) {
+				pos++;
+				auto inner = parseAssignment();
+				if (!inner) return nullptr;
+				if (!consume(')')) return nullptr;
+				return inner;
+			}
+
+			// number
+			double num;
+			if (readNumber(num)) {
+				return std::make_shared<NumberExpr>(num);
+			}
+
+			// identifier, possibly a function call
+			if (pos < text.size() && isAlphanumStart(text[pos])) {
+				std::string name = readIdentifier();
+				skipSpace();
+				if (peek('(')) {
+					pos++;
+					auto arg = parseAssignment();
+					if (!arg) return nullptr;
+					if (!consume(')')) return nullptr;
+					return std::make_shared<CallExpr>(name, arg);
+				}
+				return std::make_shared<VarExpr>(name);
+			}
+
+			return nullptr; // unknown character / malformed expression
+		}
+	};
+
+public:
+	// ----------------------------------------------------------------------------
+	// setup(): a fresh State pre-loaded with constants and built-in functions.
+	// ----------------------------------------------------------------------------
+	static State setup() {
+		State dict;
+
+		// ---- Mathematical constants ----
+		const double PI_VAR  = 3.14159265358979323;
+		const double E_VAR   = 2.71828182845904523;
+
+		dict.set("pi",      PI_VAR);
+		dict.set("e",       E_VAR);
+		dict.set("phi",     1.6180339887498948482045868343656381177203091798057628621354486227);
+		dict.set("tau",     2.0 * PI_VAR);
+		dict.set("sqrt2",   std::sqrt(2));
+		dict.set("sqrt1_2", std::sqrt(1/2));
+		dict.set("ln2",     std::log(2));
+		dict.set("ln10",    std::log(10));
+		dict.set("euler_gamma", 0.5772156649015328606065120900824024310421593359399235988057672348);
+
+		// ---- Physics constants (SI units) ----
+		dict.set("c",        299792458.0);             // speed of light in vacuum, m/s (exact)
+		dict.set("G",        6.67430e-11);              // gravitational constant, m^3 kg^-1 s^-2
+		dict.set("g",        9.80665);                  // standard gravity, m/s^2 (exact, defined)
+		dict.set("h",        6.62607015e-34);           // Planck constant, J*s (exact)
+		dict.set("hbar",     1.054571817e-34);          // reduced Planck constant, J*s
+		dict.set("e_charge", 1.602176634e-19);          // elementary charge, C (exact)
+		dict.set("k_B",      1.380649e-23);             // Boltzmann constant, J/K (exact)
+		dict.set("N_A",      6.02214076e23);            // Avogadro constant, mol^-1 (exact)
+		dict.set("R",        8.31446261815324);         // molar gas constant, J/(mol*K)
+		dict.set("sigma_SB", 5.670374419e-8);           // Stefan-Boltzmann constant, W/(m^2*K^4)
+		dict.set("epsilon0", 8.8541878128e-12);         // vacuum permittivity, F/m
+		dict.set("mu0",      1.25663706212e-6);         // vacuum permeability, N/A^2
+		dict.set("m_e",      9.1093837015e-31);         // electron mass, kg
+		dict.set("m_p",      1.67262192369e-27);        // proton mass, kg
+		dict.set("m_n",      1.67492749804e-27);        // neutron mass, kg
+		dict.set("u",        1.66053906660e-27);        // atomic mass unit, kg
+		dict.set("atm",      101325.0);                 // standard atmosphere, Pa (exact)
+		dict.set("au",       1.495978707e11);           // astronomical unit, m
+		dict.set("ly",       9.4607304725808e15);       // light year, m
+		dict.set("parsec",   3.0856775814913673e16);    // parsec, m
+
+		// ---- Trig ----
+		dict.setFunction("cos", [](double a){ return std::cos(a); });
+		dict.setFunction("sin", [](double a){ return std::sin(a); });
+		dict.setFunction("tan", [](double a){ return std::tan(a); });
+
+		dict.setFunction("acos", [](double a){ return std::acos(a); });
+		dict.setFunction("asin", [](double a){ return std::asin(a); });
+		dict.setFunction("atan", [](double a){ return std::atan(a); });
+
+		dict.setFunction("cosh", [](double a){ return std::cosh(a); });
+		dict.setFunction("sinh", [](double a){ return std::sinh(a); });
+		dict.setFunction("tanh", [](double a){ return std::tanh(a); });
+
+		dict.setFunction("acosh", [](double a){ return std::acosh(a); });
+		dict.setFunction("asinh", [](double a){ return std::asinh(a); });
+		dict.setFunction("atanh", [](double a){ return std::atanh(a); });
+
+		dict.setFunction("sec",  [](double a){ return 1.0/std::cos(a); });
+		dict.setFunction("csc",  [](double a){ return 1.0/std::sin(a); });
+		dict.setFunction("cot",  [](double a){ return 1.0/std::tan(a); });
+
+		dict.setFunction("asec", [](double a){ return std::acos(1.0/a); });
+		dict.setFunction("acsc", [](double a){ return std::asin(1.0/a); });
+		dict.setFunction("acot", [](double a){ return std::atan(1.0/a); });
+
+		dict.setFunction("sech", [](double a){ return 1.0/std::cosh(a); });
+		dict.setFunction("csch", [](double a){ return 1.0/std::sinh(a); });
+		dict.setFunction("coth", [](double a){ return 1.0/std::tanh(a); });
+
+		dict.setFunction("asech", [](double a){ return std::acosh(1.0/a); });
+		dict.setFunction("acsch", [](double a){ return std::asinh(1.0/a); });
+		dict.setFunction("acoth", [](double a){ return std::atanh(1.0/a); });
+
+		// ---- Exponential / logarithmic ----
+		dict.setFunction("exp",   [](double a){ return std::exp(a); });
+		dict.setFunction("exp2",  [](double a){ return std::exp2(a); });
+		dict.setFunction("expm1", [](double a){ return std::expm1(a); });
+		dict.setFunction("ln",    [](double a){ return std::log(a); });
+		dict.setFunction("log",   [](double a){ return std::log(a); });
+		dict.setFunction("log10", [](double a){ return std::log10(a); });
+		dict.setFunction("log2",  [](double a){ return std::log2(a); });
+		dict.setFunction("log1p", [](double a){ return std::log1p(a); });
+
+		// ---- Powers / roots ----
+		dict.setFunction("sqrt", [](double a){ return std::sqrt(a); });
+		dict.setFunction("cbrt", [](double a){ return std::cbrt(a); });
+
+		// ---- Rounding / sign ----
+		dict.setFunction("abs",   [](double a){ return std::fabs(a); });
+		dict.setFunction("floor", [](double a){ return std::floor(a); });
+		dict.setFunction("ceil",  [](double a){ return std::ceil(a); });
+		dict.setFunction("round", [](double a){ return std::round(a); });
+		dict.setFunction("trunc", [](double a){ return std::trunc(a); });
+		dict.setFunction("sign",  [](double a){ return (a > 0) - (a < 0); });
+
+		// ---- Angle conversion ----
+		dict.setFunction("deg", [PI_VAR](double a){ return a * 180.0 / PI_VAR; }); // radians -> degrees
+		dict.setFunction("rad", [PI_VAR](double a){ return a * PI_VAR / 180.0; }); // degrees -> radians
+
+		// ---- Special functions ----
+		dict.setFunction("gamma",  [](double a){ return std::tgamma(a); });
+		dict.setFunction("lgamma", [](double a){ return std::lgamma(a); });
+		dict.setFunction("erf",    [](double a){ return std::erf(a); });
+		dict.setFunction("erfc",   [](double a){ return std::erfc(a); });
+
+		return dict;
+	}
+
+	// ----------------------------------------------------------------------------
+	// parse(): compile a string into an Expr tree. Returns nullptr if the
+	// string is not a valid expression. No State is needed here; variables and
+	// functions are resolved when the Expr is run.
+	// ----------------------------------------------------------------------------
+	static std::shared_ptr<Expr> parse(const std::string& text) {
+		if (text.empty()) return nullptr;
+
+		Parser p(text);
+		auto expr = p.parseAssignment();
+		if (!expr) return nullptr;
+		if (!p.atEnd()) return nullptr; // trailing garbage
+		return expr;
+	}
+
+	// ----------------------------------------------------------------------------
+	// run(): evaluate an already-parsed Expr against a State.
+	// ----------------------------------------------------------------------------
+	static Result run(const std::shared_ptr<Expr>& expr, State& state) {
+		Result result;
+
+		if (!expr) {
+			result.error_msg = "null expression (did parse() fail?)";
+			return result;
+		}
+
+		EvalContext ctx;
+		ctx.state = &state;
+
+		result.value = expr->evaluate(ctx);
+
+		if (!ctx.error.empty()) {
+			result.worked = false;
+			result.error_msg = ctx.error;
+			return result; // nothing was committed: state is untouched
+		}
+
+		// Commit all assignments made during this run.
+		for (auto& kv : ctx.pending) {
+			state.set(kv.first, kv.second);
+		}
+
+		result.worked = true;
 		return result;
 	}
 
-public:
-	StateDict setup() {
-		StateDict dict;
-		_addConstants(dict);
-		return dict;
-	}
-	
-	ReturnedInfo RunLine(std::string line, StateDict& dict) {
-		ReturnedInfo result;
-		
-		std::vector<Token> tokens = _getTokens(line);
-		
-		if (!dict.last_line.empty()) {
-			tokens.insert(tokens.begin(), {
-				Equal,
-				0,
-				"="
-			});
-			tokens.insert(tokens.begin(), {
-				Alphanum,
-				0,
-				dict.last_line
-			});
+	// ----------------------------------------------------------------------------
+	// Convenience: one-shot parse + run (re-parses every call; use parse() once
+	// + run() many times for loops, graphing, etc.).
+	// ----------------------------------------------------------------------------
+	static Result evaluate(const std::string& text, State& state) {
+		auto expr = parse(text);
+		if (!expr) {
+			Result result;
+			result.worked = false;
+			result.error_msg = "invalid expression";
+			return result;
 		}
-		
-		result.worked = _parseTree(tokens, result.value, dict);
-		
-		return result;
+		return run(expr, state);
 	}
 };
+
+#endif // MATHPARSER_HPP

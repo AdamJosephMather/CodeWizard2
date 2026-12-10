@@ -3243,10 +3243,9 @@ void App::fillCmdBox() {
 		return;
 	}
 	
-	MathParser parser;
-	auto dict = parser.setup();
+	auto dict = MathParser::setup();
 	
-	auto res = parser.RunLine(MST::toString(searchfor), dict);
+	auto res = MathParser::evaluate(MST::toString(searchfor), dict);
 	
 	if (res.worked){
 		INDEXED_FILES.currentlyshowing.push_back(0);

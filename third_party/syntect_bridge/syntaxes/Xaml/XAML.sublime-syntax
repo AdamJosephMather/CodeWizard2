@@ -56,9 +56,8 @@ contexts:
         1: entity.other.attribute-name.xaml
       push:
         - meta_scope: entity.other.attribute-name.xaml
-        - match: ' '
-          captures:
-            0: punctuation.definition.binding.end.xaml
+        # Leave the closing brace for the binding context to consume.
+        - match: '(?=[\s}])'
           pop: true
   doublequotedString:
     - match: '"'

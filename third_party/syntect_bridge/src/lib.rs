@@ -553,6 +553,49 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn xaml_markup_extension_arguments_do_not_leak_into_following_tags() {
+		for newlines in [false, true] {
+			let syntax_set = load_embedded_syntax_set(newlines).unwrap();
+			for value in [
+				"{StaticResource SystemAccentColorBrush}",
+				"{StaticResource}",
+				"{ThemeResource SystemAccentColor}",
+				"{TemplateBinding Background}",
+				"{Binding Path=Opacity}",
+				"{Binding Path=Opacity, Mode=OneWay}",
+			] {
+				let mut state = ParseState::new(choose_syntax(&syntax_set, "xaml").unwrap());
+				let mut stack = ScopeStack::new();
+				let mut saw_following_tag = false;
+				let mut saw_following_value = false;
+				for (index, line) in [
+					format!(r#"<Setter Target="GripBar.Background" Value="{value}" />"#),
+					r#"<Setter Target="GripBar.Opacity" Value="0.85" />"#.to_owned(),
+				].into_iter().enumerate() {
+					let line = if newlines { format!("{line}\n") } else { line };
+					let ops = state.parse_line(&line, &syntax_set).unwrap();
+					for (text, operation) in ScopeRegionIterator::new(&ops, &line) {
+						stack.apply(operation).unwrap();
+						if index == 1 && text == "Setter"
+							&& selectors("entity.name.tag").does_match(stack.as_slice()).is_some() {
+							saw_following_tag = true;
+						}
+						if index == 1 && text == "0.85"
+							&& selectors("string.quoted.double").does_match(stack.as_slice()).is_some() {
+							saw_following_value = true;
+						}
+					}
+					assert!(selectors("string, constant.character.binding, meta.tag, entity.other.attribute-name")
+						.does_match(stack.as_slice()).is_none(),
+						"{value} ({newlines}): scopes leaked past the tag: {stack:?}");
+				}
+				assert!(saw_following_tag, "{value}: following tag should remain markup");
+				assert!(saw_following_value, "{value}: following attribute should remain a string");
+			}
+		}
+	}
+
+	#[test]
 	fn jsx_nested_expressions_and_multiline_arrows() {
 		let source = r#"function ScrollArea({children}) {
   return (

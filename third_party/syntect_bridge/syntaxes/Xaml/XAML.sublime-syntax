@@ -1,0 +1,81 @@
+%YAML 1.2
+---
+# http://www.sublimetext.com/docs/syntax.html
+name: XAML
+file_extensions:
+  - xaml
+scope: source.xaml
+contexts:
+  main:
+    - match: '<[!%]--'
+      captures:
+        0: punctuation.definition.comment.xaml
+      push:
+        - meta_scope: comment.block.xaml
+        - match: '--%?>'
+          captures:
+            0: punctuation.definition.comment.xaml
+          pop: true
+    - match: '(</?)(?:([-_a-zA-Z0-9]+)((\.)))?([-_a-zA-Z0-9:.]+)'
+      captures:
+        1: punctuation.definition.tag.begin.xaml
+        2: entity.name.tag.namespace.xaml
+        3: entity.name.tag.xaml
+        4: punctuation.separator.namespace.xaml
+        5: entity.name.tag.localname.xaml
+      push:
+        - meta_scope: meta.tag.xaml
+        - match: (/?>)
+          captures:
+            1: punctuation.definition.tag.end.xaml
+          pop: true
+        - include: tagStuff
+    - match: '<!\[CDATA\['
+      captures:
+        0: punctuation.definition.string.begin.xaml
+      push:
+        - meta_scope: string.unquoted.cdata.xaml
+        - match: ']]>'
+          captures:
+            0: punctuation.definition.string.end.xaml
+          pop: true
+  binding:
+    - match: '{x:|{B|{D|{S|{R'
+      captures:
+        0: punctuation.definition.binding.begin.xaml
+      push:
+        - meta_scope: constant.character.binding.xaml
+        - match: '}+'
+          captures:
+            0: punctuation.definition.binding.end.xaml
+          pop: true
+        - include: bindingValue
+  bindingValue:
+    - match: ' (?:([-_a-zA-Z0-9]+)((\.)))?([-_a-zA-Z0-9:=]+)'
+      captures:
+        1: entity.other.attribute-name.xaml
+      push:
+        - meta_scope: entity.other.attribute-name.xaml
+        - match: ' '
+          captures:
+            0: punctuation.definition.binding.end.xaml
+          pop: true
+  doublequotedString:
+    - match: '"'
+      captures:
+        0: punctuation.definition.string.begin.xaml
+      push:
+        - meta_scope: string.quoted.double.xaml
+        - match: '"'
+          captures:
+            0: punctuation.definition.string.end.xaml
+          pop: true
+        - include: binding
+  tagStuff:
+    - match: ' (?:([-_a-zA-Z0-9]+)((:)))?([-_a-zA-Z0-9.]+)='
+      captures:
+        1: entity.other.attribute-name.namespace.xaml
+        2: entity.other.attribute-name.xaml
+        3: punctuation.separator.namespace.xaml
+        4: entity.other.attribute-name.localname.xaml
+    - include: doublequotedString

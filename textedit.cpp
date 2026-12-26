@@ -2253,7 +2253,7 @@ void TextEdit::render() {
 			bC = activeBorderColor;
 		}
 
-		if (bC) {
+		if (draw_border && bC) {
 			if (radius > 0.0f) {
 				App::DrawRoundBorder(t_x, t_y, t_w, t_h, bC, 5, radius);
 			}else{

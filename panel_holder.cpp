@@ -8,6 +8,7 @@
 #include "globe.h"
 #include "lspdebug.h"
 #include "mathwindow.h"
+#include "gitwidget.h"
 #include "graphwindow.h"
 #include "terminalwidgettabbed.h"
 #include "widgetchooser.h"
@@ -270,6 +271,7 @@ bool PanelHolder::on_mouse_button_event(int button, int action, int mods) {
 		}
 	}else if (dragging_handle && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE){
 		dragging_handle = false;
+		App::savePanelLayout();
 	}
 	
 	for (auto child : children) {
@@ -348,6 +350,8 @@ void PanelHolder::setState(nlohmann::json state) {
 			new TerminalWidgetTabbed(this);
 		}else if (c == "MathWindow"){
 			new MathWindow(this);
+		}else if (c == "Git" || c == "GitWidget"){
+			new GitWidget(this);
 		}else if (c == "Asteroids"){
 			new Asteroids(this);
 		}else if (c == "GraphWindow"){
@@ -393,6 +397,8 @@ nlohmann::json PanelHolder::saveConfiguration() {
 			thisitm["children"][i] = "Terminal";
 		}else if (auto pe = dynamic_cast<MathWindow*>(c)){
 			thisitm["children"][i] = "MathWindow";
+		}else if (auto pe = dynamic_cast<GitWidget*>(c)){
+			thisitm["children"][i] = "Git";
 		}else if (auto pe = dynamic_cast<Asteroids*>(c)){
 			thisitm["children"][i] = "Asteroids";
 		}else if (auto pe = dynamic_cast<GraphWindow*>(c)){

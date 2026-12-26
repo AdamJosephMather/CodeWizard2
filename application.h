@@ -309,6 +309,7 @@ public:
 	static void RemoveWidgetFromParent(Widget* w);
 	static int GetWidgetIndexInParent(Widget* w);
 	static void ReplaceWith(Widget* existing, Widget* replacement);
+	static void savePanelLayout();
 	static void setActiveLeafNode(Widget* w);
 	static void deleteWidget(Widget* w);
 	

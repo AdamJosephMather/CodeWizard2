@@ -8,6 +8,7 @@
 #include "lspdebug.h"
 #include "settings.h"
 #include "mathwindow.h"
+#include "gitwidget.h"
 #include "asteroids.h"
 #include "graphwindow.h"
 #include "text_renderer.h"
@@ -109,10 +110,19 @@ WidgetChooser::WidgetChooser(Widget* parent) : Widget(parent) {
 		App::deleteWidget(this);
 	});
 	
-	auto text9 = MST::toMonoString("Asteroids");
-	b9 = new Button(this, text9, [&](Button* button, int x, int y, int w, int h, int tw, int th){
+	auto gitButton = new Button(this, MST::toMonoString("Git"), [this](Button* button, int, int, int, int, int tw, int th) {
 		button->t_x = t_x+t_w/2-tw/2;
 		button->t_y = b8->t_y+b8->t_h+App::text_padding/2;
+		button->t_h = th-App::text_padding;
+	}, [this](Button*) {
+		App::ReplaceWith(this, new GitWidget(nullptr));
+		App::deleteWidget(this);
+	});
+
+	auto text9 = MST::toMonoString("Asteroids");
+	b9 = new Button(this, text9, [this, gitButton](Button* button, int x, int y, int w, int h, int tw, int th){
+		button->t_x = t_x+t_w/2-tw/2;
+		button->t_y = gitButton->t_y+gitButton->t_h+App::text_padding/2;
 		button->t_h = th-App::text_padding;
 	}, [&](Button* button) {
 		App::ReplaceWith(this, new Asteroids(nullptr));

@@ -45,6 +45,7 @@ const app_cpp_sources = [_][]const u8{
 	"contextmenu.cpp",
 	"scrollnotify.cpp",
 	"mathwindow.cpp",
+	"gitwidget.cpp",
 	"asteroids.cpp",
 	"graphwindow.cpp",
 	"EmojiRenderer.cpp",

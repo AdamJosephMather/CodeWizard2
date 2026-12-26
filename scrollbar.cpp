@@ -95,7 +95,7 @@ void Scrollbar::position(int x, int y, int width, int height) {
 		r_h = height;
 		
 		t_x = r_x;
-		t_w = r_x;
+		t_w = bar_width;
 		
 		t_y = parent->t_y;
 		t_h = parent->t_h;

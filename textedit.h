@@ -156,6 +156,7 @@ public:
 	
 	Color* borderColor;
 	Color* activeBorderColor;
+	bool draw_border = true;
 	enum class Surface { Control, Document };
 	Surface surface = Surface::Control; // Document outline belongs to its host.
 	

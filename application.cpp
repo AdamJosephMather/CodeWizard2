@@ -646,6 +646,7 @@ void App::nada_panel() {
 	rerender = true;
 	curr_removing_panel = false;
 	curr_adding_panel = false;
+	savePanelLayout();
 }
 
 #ifdef _WIN32
@@ -1582,6 +1583,11 @@ void App::deleteWidget(Widget* w) {
 		if (wDelete == activeLeafNode) {
 			activeLeafNode = nullptr;
 		}
+		// StatusBar and command/string prompts also retain widget pointers.
+		// Clear them before deleted storage can be reused by another panel.
+		if (wDelete == activeEditor) activeEditor = nullptr;
+		if (wDelete == beforeCommandLeafNode) beforeCommandLeafNode = nullptr;
+		if (wDelete == before_reps_request) before_reps_request = nullptr;
 		all_widgets.erase(all_widgets.begin()+i);
 		delete wDelete;
 	}
@@ -1624,6 +1630,17 @@ void App::ReplaceWith(Widget* existing, Widget* replacement) {
 	
 	if (indx == 0 && newprnt->children.size() > 1) {
 		std::swap(newprnt->children[0], newprnt->children[newprnt->children.size()-1]);
+	}
+	savePanelLayout();
+}
+
+void App::savePanelLayout() {
+	if (!settings || !rootelement) return;
+	for (auto child : rootelement->children) {
+		if (auto holder = dynamic_cast<PanelHolder*>(child)) {
+			settings->saveConfig(holder->saveConfiguration());
+			return;
+		}
 	}
 }
 
@@ -1686,12 +1703,7 @@ void App::Run() {
 	
 	save(); // save before exit.
 	
-	for (auto c : rootelement->children) {
-		if (auto pe = dynamic_cast<PanelHolder*>(c)) {
-			settings->saveConfig(pe->saveConfiguration());
-			break;
-		}
-	}
+	savePanelLayout();
 
 	bool maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
 	bool iconified = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE;

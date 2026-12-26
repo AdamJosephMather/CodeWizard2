@@ -39,6 +39,7 @@ CodeWizard2 uses `widgets`, of which we have:
 9. Asteroids
 10. Graph Window
 11. Status Bar
+12. Git (status, staged/unstaged diffs, recent commits, and Commit & Push)
 
 ## Quick Note
 

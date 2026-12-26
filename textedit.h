@@ -294,6 +294,16 @@ public:
 	bool useTabs = true;
 	int indentWidth = 4;
 private:
+	enum class MouseSelectionMode { Character, Word, Line };
+	MouseSelectionMode mouse_selection_mode = MouseSelectionMode::Character;
+	Cursor mouse_selection_origin;
+	double last_selection_click_time = -1.0;
+	int selection_click_count = 0;
+	int selection_click_x = 0;
+	int selection_click_y = 0;
+	Cursor getMouseSelectionUnit(Cursor position);
+	Cursor extendMouseSelection(Cursor position);
+
 	void detectIndentation(const std::vector<MST::MonoString>& lns);
 	static std::pair<bool, int> identifyIndentation(const std::vector<MST::MonoString>& lns);
 	MST::MonoString indentationUnit() const;

@@ -2716,15 +2716,76 @@ Cursor TextEdit::getCursorForMousePosition(int mx, int my, bool* gottoit) {
 	return c;
 }
 
+Cursor TextEdit::getMouseSelectionUnit(Cursor position) {
+	const auto& text = lines[position.head_line].line_text;
+	if (mouse_selection_mode == MouseSelectionMode::Line) {
+		position.anchor_char = 0;
+		if (position.head_line + 1 < lines.size()) {
+			position.head_line++;
+			position.head_char = 0;
+		} else {
+			position.head_char = text.length;
+		}
+	} else if (mouse_selection_mode == MouseSelectionMode::Word && text.length > 0) {
+		// At end-of-line, select the preceding unit. Step over whole graphemes
+		// so tabs, wide characters, and emoji never leave partial selections.
+		int index = position.head_char;
+		if (index >= text.length) index = text.length - 1;
+		auto bounds = MST::getCharInfo(text, index);
+		int type = charType(MST::char32At(text, bounds.first));
+		while (bounds.first > 0) {
+			auto previous = MST::getCharInfo(text, bounds.first - 1);
+			if (charType(MST::char32At(text, previous.first)) != type) break;
+			bounds.first = previous.first;
+		}
+		while (bounds.second < text.length) {
+			auto next = MST::getCharInfo(text, bounds.second);
+			if (charType(MST::char32At(text, next.first)) != type) break;
+			bounds.second = next.second;
+		}
+		position.anchor_char = bounds.first;
+		position.head_char = bounds.second;
+	}
+	if (mouse_selection_mode != MouseSelectionMode::Character) {
+		position.preffered_collumn = position.head_char;
+	}
+	return position;
+}
+
+Cursor TextEdit::extendMouseSelection(Cursor position) {
+	if (mouse_selection_mode == MouseSelectionMode::Character) {
+		position.anchor_line = mouse_selection_origin.anchor_line;
+		position.anchor_char = mouse_selection_origin.anchor_char;
+		return position;
+	}
+
+	Cursor unit = getMouseSelectionUnit(position);
+	Cursor selection = mouse_selection_origin;
+	bool backwards = unit.anchor_line < selection.anchor_line ||
+		(unit.anchor_line == selection.anchor_line && unit.anchor_char < selection.anchor_char);
+	if (backwards) {
+		selection.anchor_line = mouse_selection_origin.head_line;
+		selection.anchor_char = mouse_selection_origin.head_char;
+		selection.head_line = unit.anchor_line;
+		selection.head_char = unit.anchor_char;
+	} else {
+		selection.head_line = unit.head_line;
+		selection.head_char = unit.head_char;
+	}
+	selection.preffered_collumn = selection.head_char;
+	return selection;
+}
+
 bool TextEdit::on_mouse_button_event(int button, int action, int mods) {
 	int mx = App::mouseX;
 	int my = App::mouseY;
 	
-	if (is_selecting_text_with_mouse && action == GLFW_RELEASE) {
+	if (is_selecting_text_with_mouse && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) {
 		is_selecting_text_with_mouse = false; // this is always true even if the mouse isn't over this element. (or if it's not active.)
 	}
 	
 	if (is_visible && !cursor_in_this) {
+		if (action == GLFW_PRESS) selection_click_count = 0;
 		return false;
 	}
 	
@@ -2732,11 +2793,14 @@ bool TextEdit::on_mouse_button_event(int button, int action, int mods) {
 		App::setActiveLeafNode(this);
 	}
 	
-	if (scrollbar_vertical && scrollbar_v->on_mouse_button_event(button, action, mods)) { return true; };
-	if (scrollbar_horizontal && scrollbar_h->on_mouse_button_event(button, action, mods)) { return true; };
+	if (scrollbar_vertical && scrollbar_v->on_mouse_button_event(button, action, mods)) { selection_click_count = 0; return true; };
+	if (scrollbar_horizontal && scrollbar_h->on_mouse_button_event(button, action, mods)) { selection_click_count = 0; return true; };
 	
 	if (App::activeLeafNode != this) {
 		return false;
+	}
+	if (action == GLFW_PRESS && button != GLFW_MOUSE_BUTTON_LEFT) {
+		selection_click_count = 0;
 	}
 	
 	if (action == GLFW_PRESS && button == GLFW_MOUSE_BUTTON_RIGHT){
@@ -2795,13 +2859,30 @@ bool TextEdit::on_mouse_button_event(int button, int action, int mods) {
 		Cursor crsr = getCursorForMousePosition(mx, my);
 
 		if (glfwGetKey(App::window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(App::window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS) {
+			selection_click_count = 0;
 			cursors.push_back(crsr);
 			return true;
 		}
 
 		bool keepanchor = (glfwGetKey(App::window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(App::window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
 
-		is_selecting_text_with_mouse = true;
+		mouse_selection_mode = MouseSelectionMode::Character;
+		if (button == GLFW_MOUSE_BUTTON_LEFT && !keepanchor) {
+			double now = glfwGetTime();
+			bool repeated = selection_click_count > 0 && now - last_selection_click_time <= 0.5 &&
+				std::abs(mx - selection_click_x) <= 4 && std::abs(my - selection_click_y) <= 4;
+			selection_click_count = repeated ? selection_click_count % 3 + 1 : 1;
+			last_selection_click_time = now;
+			selection_click_x = mx;
+			selection_click_y = my;
+			if (selection_click_count == 2) mouse_selection_mode = MouseSelectionMode::Word;
+			if (selection_click_count == 3) mouse_selection_mode = MouseSelectionMode::Line;
+			crsr = getMouseSelectionUnit(crsr);
+		} else {
+			selection_click_count = 0;
+		}
+
+		is_selecting_text_with_mouse = (button == GLFW_MOUSE_BUTTON_LEFT);
 
 		if (keepanchor) {
 			Cursor cur = cursors[0];
@@ -2809,6 +2890,7 @@ bool TextEdit::on_mouse_button_event(int button, int action, int mods) {
 			crsr.anchor_line = cur.anchor_line;
 		}
 
+		mouse_selection_origin = crsr;
 		cursors = { crsr };
 	}
 	
@@ -2826,13 +2908,10 @@ bool TextEdit::on_mouse_move_event() {
 			is_selecting_text_with_mouse = false;
 		}else{
 			Cursor crsr = getCursorForMousePosition(mx, my);
-			Cursor cur = cursors[0];
-	
-			cur.head_char = crsr.head_char; // because this is drag, we don't need to move the anchor
-			cur.head_line = crsr.head_line;
-			cur.preffered_collumn = crsr.preffered_collumn;
-	
-			cursors = { cur };
+			if (std::abs(mx - selection_click_x) > 4 || std::abs(my - selection_click_y) > 4) {
+				selection_click_count = 0;
+			}
+			cursors = { extendMouseSelection(crsr) };
 	
 			tryingToEnsureCursorPos = true;
 		}
